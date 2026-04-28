@@ -1,0 +1,1022 @@
+import { useState, useRef, useEffect } from "react";
+const AAPI = "https://api.anthropic.com/v1/messages";
+
+/* ── PROFANITY FILTER ───────────────────────────── */
+const BADWORDS = [
+  "sik","orospu","oç","göt","amk","bok","piç","orospu çocuğu","sikerim","amına",
+  "yarrak","kaltak","kahpe","ibne","götveren","sikik","bok gibi","boktan","siktir",
+  "amcık","fuck","shit","bitch","ass","bastard","damn","crap","ублюдок","пиздец",
+  "oğlum","salak","aptal","mal","gerizekalı","haysiyetsiz","aşağılık","it","köpek",
+  "eşek","götveren","s1kerim","s!kerim","$ikerim","0rospu","b0k","pıç"
+];
+
+function censorText(text) {
+  let result = text;
+  BADWORDS.forEach(word => {
+    const regex = new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi');
+    result = result.replace(regex, m => '*'.repeat(m.length));
+  });
+  // Also catch leet speak variants
+  result = result
+    .replace(/s[1i!]k/gi, m => '*'.repeat(m.length))
+    .replace(/0r0spu/gi, m => '*'.repeat(m.length))
+    .replace(/b[o0]k/gi, m => '*'.repeat(m.length));
+  return result;
+}
+function hasBadWord(text) {
+  const lower = text.toLowerCase();
+  return BADWORDS.some(w => lower.includes(w.toLowerCase()));
+}
+
+/* ── EQUIPMENT WITH INDIVIDUAL SHOP LINKS ──────── */
+const EQ = [
+  // YEMLİKLER
+  { id:"eq01", cat:"Yemlik", name:"Plastik Silo Yemlik 15 kg", icon:"🪣", price:"300–500 ₺",
+    desc:"Üstten doldurmalı, askılı veya ayaklı. En yaygın model. 10 tavuğa kadar yeterli.",
+    tip:"Her 10 tavuk için 1 adet önerilir.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=tavuk+yemlik+15+kg", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=tavuk+yemlik+15+kg", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/evcil-hayvan-urunleri/kus/yemlik?q=tavuk+yemlik+15+kg", logo:"🏪" },
+      { name:"GelişimTav", url:"https://gelisimtav.com.tr/", logo:"🏭" },
+    ]},
+  { id:"eq02", cat:"Yemlik", name:"Galvaniz Uzun Yemlik 75 cm", icon:"🔩", price:"200–400 ₺",
+    desc:"Pas tutmaz galvaniz çelik, duvara monte edilebilir. Yem israfını azaltır.",
+    tip:"Uzun yemliklerde kuyruk kuyruğu oluşmaz.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=galvaniz+tavuk+yemlik", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=galvaniz+tavuk+yemlik", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=galvaniz+yemlik", logo:"🏪" },
+    ]},
+  { id:"eq03", cat:"Yemlik", name:"Otomatik PVC Yemlik 25 kg", icon:"⚙️", price:"600–1200 ₺",
+    desc:"Yem yedikçe otomatik akar. Seyahat için ideal.",
+    tip:"Haftalık bakım yeterli olur.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=otomatik+tavuk+yemlik", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=otomatik+tavuk+yemlik", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=otomatik+yemlik", logo:"🏪" },
+      { name:"GazıKuluçka", url:"https://gazikulucka.com/", logo:"🐣" },
+    ]},
+  { id:"eq04", cat:"Yemlik", name:"Civciv Yemliği 30 cm 12 Gözlü", icon:"🐣", price:"75–120 ₺",
+    desc:"12 gözlü plastik, civcivlerin kafasını sokabileceği küçük bölmeler.",
+    tip:"İlk 4 haftada kullanın.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=civciv+yemlik", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=civciv+yemlik", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/evcil-hayvan-urunleri/kus/yemlik?q=civciv+yemlik", logo:"🏪" },
+      { name:"GazıKuluçka", url:"https://gazikulucka.com/", logo:"🐣" },
+    ]},
+  { id:"eq05", cat:"Yemlik", name:"Pedallı Anti-Sıçan Yemlik", icon:"🦶", price:"400–800 ₺",
+    desc:"Tavuk bastığında açılır, fareler ve yabani kuşlar giremiyor.",
+    tip:"Yabani kuş ve sıçan sorunu olanlar için ideal.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=pedalli+yemlik+tavuk", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=pedalli+tavuk+yemlik", logo:"🛍️" },
+    ]},
+  { id:"eq06", cat:"Yemlik", name:"Kızaklı Duvara Monte Yemlik", icon:"📏", price:"80–150 ₺",
+    desc:"Kompakt kümes için ideal. Yem dökülme dirençli tasarım.",
+    tip:"Küçük kümeslerde yer tasarrufu sağlar.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kizakli+tavuk+yemlik", logo:"🛒" },
+      { name:"N11", url:"https://www.n11.com/evcil-hayvan-urunleri/kus/yemlik?q=kizakli+yemlik", logo:"🏪" },
+    ]},
+  // SULUKLAR
+  { id:"eq07", cat:"Suluk", name:"Damacana Uyumlu Suluk 8 lt", icon:"💧", price:"120–200 ₺",
+    desc:"Plastik, kolayca temizlenir. Her gün temizleyin.",
+    tip:"Bakteri üremesini önlemek için günlük temizleme şart.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/tavuk-sulugu-y-s7420", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/tavuk-suluk-x-s52977", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/evcil-hayvan-urunleri/kus/yemlik-suluk-banyoluk?q=tavuk+suluk+8+lt", logo:"🏪" },
+    ]},
+  { id:"eq08", cat:"Suluk", name:"Şamandıralı Suluk 20 lt", icon:"🚰", price:"400–700 ₺",
+    desc:"Su seviyesini otomatik kontrol eder. Büyük sürüler için.",
+    tip:"Hortuma bağlayın, günlük dolumdan kurtulun.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=samandirali+tavuk+suluk", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=samandirali+tavuk+suluk", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/evcil-hayvan-urunleri/kus/yemlik-suluk-banyoluk?q=samandirali+suluk", logo:"🏪" },
+      { name:"GelişimTav", url:"https://gelisimtav.com.tr/", logo:"🏭" },
+    ]},
+  { id:"eq09", cat:"Suluk", name:"Nipel Suluk Sistemi 5 m", icon:"🔧", price:"350–600 ₺",
+    desc:"Tavuklar gagalarıyla bastırarak içer. Su israfını %90 azaltır.",
+    tip:"Profesyonel kümesin vazgeçilmezi.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=nipel+suluk+tavuk", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=nipel+suluk+tavuk", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=nipel+suluk", logo:"🏪" },
+      { name:"GelişimTav", url:"https://gelisimtav.com.tr/", logo:"🏭" },
+    ]},
+  { id:"eq10", cat:"Suluk", name:"Isıtmalı Suluk -20°C", icon:"🔥", price:"800–1500 ₺",
+    desc:"Kış aylarında donmayı önler. Elektrikli ısıtma elemanı.",
+    tip:"Kuzey bölgelerinde kış için zorunlu.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=isitmali+tavuk+suluk", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=isitmali+tavuk+suluk", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=isitmali+suluk", logo:"🏪" },
+    ]},
+  { id:"eq11", cat:"Suluk", name:"Otomatik Çanak Suluk", icon:"🫙", price:"35–70 ₺",
+    desc:"Boruya bağlanan plastik çanak. 10 tavuğa 1 adet önerilir.",
+    tip:"Nipel sisteme ekleyin.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=conak+suluk+tavuk", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=canak+suluk+tavuk", logo:"🛍️" },
+      { name:"GazıKuluçka", url:"https://gazikulucka.com/urun-kategori/kulucka-ekipmanlari/plastik-malzemeler/tavuk-suluklari/", logo:"🐣" },
+    ]},
+  { id:"eq12", cat:"Suluk", name:"100 lt Büyük Şamandıralı Tank", icon:"🛢️", price:"800–1500 ₺",
+    desc:"100+ tavukluk büyük sürüler için. Otomatik dolum.",
+    tip:"50+ tavuk için gerekli.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=buyuk+suluk+tank+tavuk", logo:"🛒" },
+      { name:"GelişimTav", url:"https://gelisimtav.com.tr/", logo:"🏭" },
+    ]},
+  // FOLLUKLAR
+  { id:"eq13", cat:"Folluk", name:"Plastik Bireysel Folluk", icon:"🥚", price:"150–250 ₺",
+    desc:"Her tavuk için özel bölme. Yumurtaların kırılmasını önler.",
+    tip:"Her 4–5 tavuk için 1 folluk yeterli.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=tavuk+folluk", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=tavuk+folluk", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=folluk", logo:"🏪" },
+    ]},
+  { id:"eq14", cat:"Folluk", name:"Eğimli Toplayıcılı Folluk 6'lı", icon:"📐", price:"800–2000 ₺",
+    desc:"Yumurta yumurtlanınca öne yuvarlanır, toplanması kolay.",
+    tip:"Ticari kümeslerde yumurta kırılmasını önler.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=egimli+folluk+yumurta+toplayici", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=egimli+folluk", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=egimli+folluk", logo:"🏪" },
+    ]},
+  { id:"eq15", cat:"Folluk", name:"Ahşap Folluk Kutusu", icon:"🪵", price:"100–300 ₺",
+    desc:"Doğal ahşap, tavukların tercih ettiği sıcak malzeme.",
+    tip:"İçine saman veya talaş koyun.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=ahsap+folluk+kutusu", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=ahsap+folluk", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=ahsap+folluk", logo:"🏪" },
+    ]},
+  // KÜMES EKİPMANLARI
+  { id:"eq16", cat:"Kümes", name:"Plastik Taban Izgarası / m²", icon:"⬛", price:"80–150 ₺/m²",
+    desc:"Delikli plastik ızgara, dışkı altına düşer. Ayak hastalığı önler.",
+    tip:"Her 3 ayda bir dezenfekte edin.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kumes+taban+izgara+plastik", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kumes+taban+izgara", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri/kumes-taban-izgaralari", logo:"🏪" },
+    ]},
+  { id:"eq17", cat:"Kümes", name:"Ahşap Tünek (3 m)", icon:"🪵", price:"50–100 ₺/mt",
+    desc:"Tavukların gece konduğu yer. Çap 3–5 cm olmalı.",
+    tip:"Her tavuk için 25–30 cm uzunluk.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kumes+tunek+ahsap", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kumes+tunek", logo:"🛍️" },
+    ]},
+  { id:"eq18", cat:"Kümes", name:"Kızılötesi Isı Lambası 250W", icon:"💡", price:"200–400 ₺",
+    desc:"Civcivler için ilk 4 haftada zorunlu. 38°C hedef.",
+    tip:"Her hafta 3°C düşürün.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kizilotesi+isi+lambasi+250w", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kizilotesi+isi+lambasi+kumes", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce/hayvancilik-ekipmanlari-makineleri?q=isi+lambasi+civciv", logo:"🏪" },
+    ]},
+  { id:"eq19", cat:"Kümes", name:"Havalandırma Fanı 30 cm", icon:"🌀", price:"300–800 ₺",
+    desc:"Nem ve amonyak birikimini önler. Termostat kontrollü.",
+    tip:"Kümeste amonyak kokusu varsa fan yetersizdir.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kumes+havalandirma+fan", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=tarim+havalandirma+fan", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce?q=havalandirma+fan+kumes", logo:"🏪" },
+    ]},
+  { id:"eq20", cat:"Kümes", name:"Otomatik Kümes Kapısı", icon:"🚪", price:"500–2000 ₺",
+    desc:"Gün ışığıyla açılıp kapanan zamanlı kümes kapısı.",
+    tip:"Yırtıcılara karşı en iyi koruma.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=otomatik+kumes+kapisi", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=otomatik+kumes+kapisi", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce?q=otomatik+kumes+kapisi", logo:"🏪" },
+    ]},
+  { id:"eq21", cat:"Kümes", name:"Dijital Nem/Sıcaklık Ölçer", icon:"🌡️", price:"100–300 ₺",
+    desc:"Termometre + higrometre kombinasyonu.",
+    tip:"Nem %50–70 arası olmalı.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=dijital+nem+sicaklik+olcer", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=higrometre+termometre", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/elektronik?q=nem+sicaklik+olcer", logo:"🏪" },
+    ]},
+  // HİJYEN
+  { id:"eq22", cat:"Hijyen", name:"Kümes Dezenfektan Sprey 5 lt", icon:"🧴", price:"150–400 ₺",
+    desc:"Kümes ilaçlama için el veya sırt tipi pompalı dezenfektan.",
+    tip:"Tavuklar dışarıdayken uygulayın.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kumes+dezenfektan+sprey", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kumes+dezenfektan", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce?q=kumes+dezenfektan", logo:"🏪" },
+    ]},
+  { id:"eq23", cat:"Hijyen", name:"Talaş Altlık 25 kg", icon:"🌾", price:"80–150 ₺",
+    desc:"Odun talaşı, 8–10 cm kalınlıkta serilmeli. Ayda bir değiştirilmeli.",
+    tip:"Nemli altlık hastalık kaynağıdır.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=odun+talasi+25+kg", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kumes+talasi+altlik", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce?q=kumes+altlik+talasi", logo:"🏪" },
+    ]},
+  { id:"eq24", cat:"Hijyen", name:"Kireç Tozu 25 kg", icon:"⬜", price:"60–100 ₺",
+    desc:"Kümes zeminine serilerek dezenfektan ve nem emici.",
+    tip:"Temizlik sonrası zeminine serpin.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kire%C3%A7+tozu+25+kg", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kirec+tozu", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/yapi-market-ve-bahce?q=kirec+tozu", logo:"🏪" },
+    ]},
+  // EKİPMAN
+  { id:"eq25", cat:"Ekipman", name:"Kuluçka Makinesi 24'lük", icon:"🔆", price:"1500–4000 ₺",
+    desc:"Otomatik çevirme, sıcaklık ve nem kontrolü.",
+    tip:"Nem %50–55, sıcaklık 37.5°C.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=kulucka+makinesi+24", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=kulucka+makinesi", logo:"🛍️" },
+      { name:"GazıKuluçka", url:"https://gazikulucka.com/", logo:"🐣" },
+    ]},
+  { id:"eq26", cat:"Ekipman", name:"Platform Tartı 50 gr Hassas", icon:"⚖️", price:"200–600 ₺",
+    desc:"Tavuk ve yumurta tartmak için özel platform tartı.",
+    tip:"Haftalık tartım büyüme takibi için önemli.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=platform+tarti+50+gr", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=platform+tarti+hassas", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/elektronik?q=platform+tarti", logo:"🏪" },
+    ]},
+  { id:"eq27", cat:"Ekipman", name:"WiFi Kümes Kamerası", icon:"📸", price:"300–800 ₺",
+    desc:"Telefondan canlı izleme, gece görüşlü, hareket algılama.",
+    tip:"Gece görüşlü ve WiFi model alın.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=wifi+guvenlik+kamerasi+dis+mekan", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=dis+mekan+guvenlik+kamera+wifi", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/elektronik?q=dis+mekan+guvenlik+kamera", logo:"🏪" },
+    ]},
+  { id:"eq28", cat:"Ekipman", name:"Otomatik Aydınlatma Sistemi", icon:"💡", price:"400–1200 ₺",
+    desc:"Yumurta verimi için günde 14–16 saat ışık programlar.",
+    tip:"Kış aylarında verim düşüşünü önler.",
+    shops:[
+      { name:"Trendyol", url:"https://www.trendyol.com/sr?q=zamanli+priz+aydınlatma", logo:"🛒" },
+      { name:"Hepsiburada", url:"https://www.hepsiburada.com/ara?q=zamanli+priz+timer", logo:"🛍️" },
+      { name:"N11", url:"https://www.n11.com/elektronik?q=zamanli+priz", logo:"🏪" },
+    ]},
+];
+
+/* ── MEDICINE (compact – same 115 as before) ────── */
+const MEDS=[
+  {id:"a01",cat:"Antibiyotik",n:"Oksitetrasiklin",dose:"1ml/lt su, 5 gün",warn:"Yumurtlama döneminde kullanmayın.",desc:"Solunum ve sindirim sistemi enfeksiyonları."},
+  {id:"a02",cat:"Antibiyotik",n:"Enrofloksasin",dose:"0.5ml/lt su, 5 gün",warn:"Et 28 gün, yumurta 14 gün bekleme.",desc:"Geniş spektrum florokinolon. Mykoplazmaya etkili."},
+  {id:"a03",cat:"Antibiyotik",n:"Amoksisilin",dose:"15mg/kg, 2x/gün, 5 gün",warn:"Penisilin alerjisinde dikkat.",desc:"Gram pozitif bakterilere karşı penisilin grubu."},
+  {id:"a04",cat:"Antibiyotik",n:"Doksisiklin",dose:"10–20mg/kg, su 5–7 gün",warn:"Yumurta 7 gün bekleme.",desc:"Mykoplazmozis ve klamidya."},
+  {id:"a05",cat:"Antibiyotik",n:"Tilosin",dose:"0.5g/lt su, 3–5 gün",warn:"Yumurtacılarda kısıtlı.",desc:"Mycoplasma gallisepticum birinci tercih."},
+  {id:"a06",cat:"Antibiyotik",n:"Linkomisinin",dose:"15mg/kg, 7 gün",warn:"Yumurtacılarda yasak.",desc:"Nekrotik enterit ve stafilokok."},
+  {id:"a07",cat:"Antibiyotik",n:"Tetrasiklin",dose:"500mg/lt su, 5–7 gün",warn:"Süt emilimini engeller.",desc:"Klamidya ve mykoplazmada geniş spektrum."},
+  {id:"a08",cat:"Antibiyotik",n:"Sülfonamid+Trimetoprim",dose:"0.5g/lt su, 5 gün",warn:"Böbrek hasarı – bol su verin.",desc:"Solunum yolu ve sindirim enfeksiyonları."},
+  {id:"a09",cat:"Antibiyotik",n:"Eritromisin",dose:"0.5g/lt su, 5 gün",warn:"Yumurtacılarda yasak.",desc:"Mykoplazmozis, üst solunum yolu."},
+  {id:"a10",cat:"Antibiyotik",n:"Florfenikol",dose:"20mg/kg, 5 gün",warn:"Yumurta 28 gün bekleme.",desc:"Ağır sistemik enfeksiyonlarda geniş etki."},
+  {id:"a11",cat:"Antibiyotik",n:"Tiamulin",dose:"25mg/kg yem, 5 gün",warn:"Polieter antibiyotiklerle verme!",desc:"Mykoplazmozis ve plöropnömoni."},
+  {id:"a12",cat:"Antibiyotik",n:"Kolistin",dose:"75,000 IU/kg yem, 5 gün",warn:"Son çare antibiyotik.",desc:"Gram negatif direnç durumunda kullanılır."},
+  {id:"a13",cat:"Antibiyotik",n:"Neomisin",dose:"11mg/kg, su 5 gün",warn:"Ototoksik, uzun kullanımda dikkat.",desc:"Bağırsak enfeksiyonları, Salmonella."},
+  {id:"a14",cat:"Antibiyotik",n:"Virginiamisin",dose:"Yem katkısı, etiket dozu",warn:"Büyüme promotörü kısıtlı.",desc:"Nekrotik enteritin önlenmesi."},
+  {id:"a15",cat:"Antibiyotik",n:"Seftiofur",dose:"Vet. kontrolünde, enjektabl",warn:"Veteriner gerekli.",desc:"Solunum yolu ağır enfeksiyonları."},
+  {id:"p01",cat:"Antiparaziter",n:"Toltrazuril",dose:"7mg/kg, 2 gün",warn:"28 gün bekleme.",desc:"Koksidyoz tedavisinde altın standart."},
+  {id:"p02",cat:"Antiparaziter",n:"Amprolium",dose:"125mg/lt su, 5–7 gün",warn:"B1 vitamini eksikliği yapabilir.",desc:"Koksidyozda koruyucu ve tedavi."},
+  {id:"p03",cat:"Antiparaziter",n:"Ivermektin",dose:"0.2mg/kg, deri altı",warn:"Yumurta 28 gün bekleme.",desc:"Dış ve iç parazitlere karşı geniş etki."},
+  {id:"p04",cat:"Antiparaziter",n:"Flubendazol",dose:"30mg/kg yem, 7 gün",warn:"Yumurta 7 gün bekleme.",desc:"Bağırsak solucanlarına karşı."},
+  {id:"p05",cat:"Antiparaziter",n:"Fenbendazol",dose:"10–50mg/kg, 3–5 gün",warn:"Damızlıklarda dikkat.",desc:"Geniş kapsamlı solucan tedavisi."},
+  {id:"p06",cat:"Antiparaziter",n:"Piperazin",dose:"100mg/lt su, 2 gün",warn:"Aşırı dozda toksik.",desc:"Askarid solucanlarına karşı."},
+  {id:"p07",cat:"Antiparaziter",n:"Levamizol",dose:"30mg/kg, tek doz",warn:"Dar terapötik indeks.",desc:"Bağırsak nematodları ve immün stimulasyon."},
+  {id:"p08",cat:"Antiparaziter",n:"Diclazuril",dose:"1mg/kg yem/su",warn:"14 gün bekleme.",desc:"Koksidyoz önleme ve tedavi."},
+  {id:"p09",cat:"Antiparaziter",n:"Monenzin",dose:"Yem katkısı, etiket",warn:"Tiamulinle kombine çok tehlikeli!",desc:"Koksidyoz profilaksisi iyonofor."},
+  {id:"p10",cat:"Antiparaziter",n:"Bit Tozu Permetrin",dose:"Tüy ve altlığa serpin",warn:"Solumayın, yumurtaya temas ettirme.",desc:"Dış parazit (bit, kene, pire) tozu."},
+  {id:"p11",cat:"Antiparaziter",n:"Fluralaner",dose:"Vet. önerisiyle",warn:"Kayıt gerekli.",desc:"Kırmızı bit yeni nesil tedavi."},
+  {id:"p12",cat:"Antiparaziter",n:"Mebendazol",dose:"15mg/kg yem, 3 gün",warn:"Gebe tavuklarda kullanma.",desc:"Şerit ve yuvarlak solucanlar."},
+  {id:"v01",cat:"Vitamin",n:"Vitamin AD3E",dose:"1ml/lt su, 5–7 gün",warn:"Aşırı doz A toksik.",desc:"A, D3 ve E vitamini kombinasyonu."},
+  {id:"v02",cat:"Vitamin",n:"Vitamin C",dose:"0.5g/lt su, sürekli",warn:"Güvenli.",desc:"Stres dönemlerinde bağışıklık desteği."},
+  {id:"v03",cat:"Vitamin",n:"B Kompleks",dose:"1ml/lt su, 5 gün",warn:"Güvenli.",desc:"B1 B2 B6 B12 metabolizma desteği."},
+  {id:"v04",cat:"Vitamin",n:"Vitamin K3",dose:"2mg/kg yem",warn:"Yüksek doz böbrek toksisitesi.",desc:"Kan pıhtılaşması desteği."},
+  {id:"v05",cat:"Vitamin",n:"Vitamin E + Selenyum",dose:"0.5ml/lt su, 7 gün",warn:"Selenyum çok toksik!",desc:"Kas hastalığı önleme ve üreme."},
+  {id:"v06",cat:"Vitamin",n:"Vitamin D3",dose:"Yem katkısı, etiket",warn:"Aşırı doz hiperkalsemi.",desc:"Kalsiyum emilimi ve kemik sağlığı."},
+  {id:"v07",cat:"Vitamin",n:"Biotin (B7)",dose:"0.2mg/kg yem",warn:"Güvenli.",desc:"Tüy sağlığı ve yağ metabolizması."},
+  {id:"v08",cat:"Vitamin",n:"Folik Asit (B9)",dose:"1mg/kg yem",warn:"Güvenli.",desc:"Kan hücresi üretimi ve büyüme."},
+  {id:"v09",cat:"Vitamin",n:"Kolin Klorür",dose:"500–1000mg/kg yem",warn:"Çok yüksek doz sinir sistemi etkisi.",desc:"Karaciğer yağlanmasını önler."},
+  {id:"v10",cat:"Vitamin",n:"Beta-Karoten",dose:"Yem katkısı",warn:"Güvenli.",desc:"Yumurta sarısı rengini artırır."},
+  {id:"v11",cat:"Vitamin",n:"Alfa-Tokoferol (E)",dose:"20–100mg/kg yem",warn:"Selenyumla birlikte etki.",desc:"Güçlü antioksidan, stres dönemlerinde."},
+  {id:"v12",cat:"Vitamin",n:"Vitamin A Palmitat",dose:"8000–10000 IU/kg yem",warn:"Aşırı doz toksik.",desc:"Mukozal bütünlük ve bağışıklık."},
+  {id:"m01",cat:"Mineral",n:"Kalsiyum Karbonaat",dose:"Serbest erişim %1–2",warn:"Tavuklar kendi kendine alır.",desc:"Yumurta kabuğu ve kemik sağlığı."},
+  {id:"m02",cat:"Mineral",n:"Dikalsiyum Fosfat",dose:"0.5g/kg yem",warn:"Ca/P 2:1 dengesi koru.",desc:"Kemik yapısı ve enerji metabolizması."},
+  {id:"m03",cat:"Mineral",n:"Çinko Sülfat",dose:"80mg/kg yem",warn:"Aşırı çinko bakır emilimini engeller.",desc:"Tüy kalitesi ve bağışıklık."},
+  {id:"m04",cat:"Mineral",n:"Mangan Sülfat",dose:"80–120mg/kg yem",warn:"Aşırı doz nörotoksik.",desc:"Kemik gelişimi, yumurta kabuğu."},
+  {id:"m05",cat:"Mineral",n:"Selenyum",dose:"0.3mg/kg yem",warn:"Toksik doz çok düşük! Dikkat.",desc:"E vitaminiyle sinerji, kas hastalığı önleme."},
+  {id:"m06",cat:"Mineral",n:"Sodyum Bikarbonat",dose:"0.5% su",warn:"Sadece sıcak hava stresinde.",desc:"pH dengesi ve ısı stresi yönetimi."},
+  {id:"d01",cat:"Destek",n:"Elektrolit Karışımı",dose:"2g/lt su",warn:"Sadece stres döneminde.",desc:"Sıcak hava ve stres sonrası mineral dengesi."},
+  {id:"d02",cat:"Destek",n:"Probiyotik",dose:"1g/kg yem",warn:"Antibiyotikle aynı anda verme.",desc:"Bağırsak florası desteği."},
+  {id:"d03",cat:"Destek",n:"Prebiyotik (FOS/MOS)",dose:"1–2g/kg yem",warn:"Aşırı doz ishal.",desc:"Probiyotikleri besler, patojen baskılar."},
+  {id:"d04",cat:"Destek",n:"Organik Asit",dose:"2ml/lt su",warn:"Konsantreyi sulandırın.",desc:"pH dengesi ve patojen baskılama."},
+  {id:"d05",cat:"Destek",n:"Sindirim Enzimi",dose:"Etiket dozuna",warn:"Güvenli.",desc:"Yem sindirimini artırır."},
+  {id:"d06",cat:"Destek",n:"Sarımsak Tozu",dose:"1g/kg yem",warn:"Çok yüksek doz anemi.",desc:"Doğal antimikrobiyal, parazit engelleyici."},
+  {id:"d07",cat:"Destek",n:"Keklik Yağı",dose:"100–200ml/ton yem",warn:"Güvenli.",desc:"Antimikrobiyal, bağırsak sağlığı."},
+  {id:"d08",cat:"Destek",n:"Elma Sirkesi",dose:"5–10ml/lt su, 1 hafta/ay",warn:"Metal sulukta kullanma!",desc:"pH düşürür, patojen baskılar."},
+  {id:"d09",cat:"Destek",n:"Bira Mayası",dose:"5g/kg yem",warn:"Güvenli.",desc:"B vitaminleri ve protein kaynağı."},
+  {id:"d10",cat:"Destek",n:"Humik + Fulvik Asit",dose:"Etiket dozuna",warn:"Güvenli.",desc:"Bağırsak sağlığı, toksin bağlayıcı."},
+  {id:"h01",cat:"Hijyen",n:"Kuaterner Amonyum",dose:"1:200 dilüsyon, sprey",warn:"Tavukları çıkarın, havalandırın.",desc:"Geniş spektrumlu kümes dezenfektanı."},
+  {id:"h02",cat:"Hijyen",n:"Klor Dioksit",dose:"50–100ppm su",warn:"Metalik yüzeyleri aşındırır.",desc:"İçme suyu dezenfeksiyonu."},
+  {id:"h03",cat:"Hijyen",n:"Hidrojen Peroksit %35",dose:"1:50 dilüsyon, sprey",warn:"Konsantre yakıcı! Eldiven takın.",desc:"Kümes ve ekipman sterilizasyonu."},
+  {id:"h04",cat:"Hijyen",n:"İyodin Dezenfektan",dose:"1:100 dilüsyon",warn:"Metalik ekipmana zarar verebilir.",desc:"Hızlı etki, geniş spektrum."},
+  {id:"h05",cat:"Hijyen",n:"Kireç (Sönmüş)",dose:"Zemine serpin",warn:"Cilt ve gözlere temas ettirme.",desc:"pH yükseltir, patojenleri öldürür."},
+  {id:"h06",cat:"Hijyen",n:"Sitrik Asit",dose:"3–5g/lt su",warn:"Güvenli, doğal.",desc:"Su hattı temizliği, biyofilm önleme."},
+  {id:"h07",cat:"Hijyen",n:"Perasetik Asit",dose:"0.5ml/lt su",warn:"Aşındırıcı, KKE kullanın.",desc:"Hızlı etkili dezenfektan, su arıtma."},
+  {id:"h08",cat:"Hijyen",n:"Diyatomit Tozu",dose:"Altlık ve tüylere serpin",warn:"İnce toz, maske takın.",desc:"Mekanik böcek öldürücü, organik onaylı."},
+  {id:"h09",cat:"Hijyen",n:"Neem Yağı Spreyi",dose:"1:20 dilüsyon, sprey",warn:"Güvenli, doğal.",desc:"Organik bit ve böcek kovucu."},
+  {id:"h10",cat:"Hijyen",n:"Kükürt Tozu",dose:"Altlığa serpin",warn:"Nemli ortamda dikkat.",desc:"Mantar ve parazit önleyici."},
+  {id:"h11",cat:"Hijyen",n:"Biyosidal Koku Giderici",dose:"Etiket dozuna göre",warn:"Güvenli.",desc:"Amonyak ve kötü koku giderici."},
+  {id:"h12",cat:"Hijyen",n:"Aktif Karbon",dose:"Yem katkısı veya altlığa",warn:"Güvenli.",desc:"Toksin bağlar, koku giderir."},
+  {id:"as01",cat:"Aşı",n:"Newcastle (ND) Aşısı",dose:"1 doz/tavuk, damla",warn:"Soğuk zincir zorunlu!",desc:"Tüm kümeslerde zorunlu. 3–4 haftada bir."},
+  {id:"as02",cat:"Aşı",n:"Marek Aşısı",dose:"1 doz/civciv, deri altı",warn:"Sadece 1 günlük civcivlere.",desc:"Marek hastalığına karşı. Hayat boyu koruma."},
+  {id:"as03",cat:"Aşı",n:"Gumboro (IBD) Aşısı",dose:"1 doz/tavuk, içme suyu",warn:"Soğuk zincir.",desc:"IBD Gumboro hastalığı koruma."},
+  {id:"as04",cat:"Aşı",n:"Bronşit (IB) Aşısı",dose:"1 doz/tavuk, sprey",warn:"Diğer aşılarla aynı gün uygulama.",desc:"Enfeksiyöz bronşite karşı canlı aşı."},
+  {id:"as05",cat:"Aşı",n:"Miykoplazmoz Aşısı",dose:"1 doz, göz damlası",warn:"Soğuk zincir.",desc:"Mycoplasma gallisepticum koruma."},
+  {id:"as06",cat:"Aşı",n:"Koksidyoz Aşısı",dose:"1 doz/civciv, yem/su",warn:"Antibiyotiklerle verme.",desc:"Canlı koksidya oocyst içerir."},
+  {id:"as07",cat:"Aşı",n:"Salmonella Aşısı",dose:"2–3 doz/tavuk, oral",warn:"Vet. reçeteli.",desc:"Gıda güvenliği için önemli."},
+  {id:"as08",cat:"Aşı",n:"Fowl Pox (Çiçek) Aşısı",dose:"Kanat zarına batırma",warn:"Bölgesel kullanım.",desc:"Tavuk çiçeği hastalığı koruma."},
+  {id:"as09",cat:"Aşı",n:"ILT Aşısı",dose:"Göz damlası veya sprey",warn:"Ağır reaksiyon olabilir.",desc:"Enfeksiyöz Laringotrakeitis aşısı."},
+  {id:"as10",cat:"Aşı",n:"ND+IB Kombine Aşı",dose:"1 doz/tavuk",warn:"Soğuk zincir.",desc:"Newcastle ve IB'ye karşı kombine."},
+  {id:"as11",cat:"Aşı",n:"EDS Yumurta Düşüş Aşısı",dose:"Vet. önerisiyle",warn:"Sadece yumurtacılara.",desc:"Yumurta düşüş sendromu koruma."},
+  {id:"as12",cat:"Aşı",n:"Avian Influenza Aşısı",dose:"Resmi program",warn:"Devlet programı.",desc:"Kuş gribi koruma aşısı."},
+];
+
+/* ── BREEDS ──────────────────────────────────────── */
+const BREEDS={
+  "Leghorn":{flag:"🇮🇹",o:"İtalya",s:"Orta",t:"Aktif",e:"Beyaz",ec:"#FFFDE7",n:"280–320/yıl",c:"#D4A017",bg:"#FFFDE7",tr:"Dünyanın en verimli yumurta tavuğu.",ds:"Az yem, çok yumurta.",img:"🐔"},
+  "Rhode Island Red":{flag:"🇺🇸",o:"ABD",s:"Büyük",t:"Sakin",e:"Koyu Kahve",ec:"#A0522D",n:"250–300/yıl",c:"#C0392B",bg:"#FDEDEC",tr:"Çift amaçlı, dayanıklı.",ds:"Soğuğa dayanıklı, yeni başlayanlar için ideal.",img:"🐓"},
+  "Silkie":{flag:"🇨🇳",o:"Çin",s:"Küçük",t:"Çok Uysal",e:"Krem",ec:"#F5DEB3",n:"100–120/yıl",c:"#8E9BA0",bg:"#F8F9FA",tr:"İpeksi tüyler, siyah deri.",ds:"Marco Polo'nun kayıtlarındaki antik süs ırkı.",img:"🐔"},
+  "Brahma":{flag:"🇮🇳",o:"Hindistan",s:"Dev",t:"Sakin",e:"Kahverengi",ec:"#C68642",n:"130–150/yıl",c:"#E67E22",bg:"#FEF9E7",tr:"5–8 kg, tavuk dünyasının devi.",ds:"Tüylü ayakları ile soğuğa çok dayanıklı.",img:"🐓"},
+  "Marans":{flag:"🇫🇷",o:"Fransa",s:"Orta-Büyük",t:"Sakin",e:"Çikolata",ec:"#5D4037",n:"150–200/yıl",c:"#6D4C41",bg:"#EFEBE9",tr:"Dünyanın en koyu yumurtası.",ds:"James Bond'un favorisi.",img:"🐔"},
+  "Araucana":{flag:"🇨🇱",o:"Şili",s:"Orta",t:"Aktif",e:"Mavi/Yeşil",ec:"#80DEEA",n:"150–180/yıl",c:"#00897B",bg:"#E0F2F1",tr:"Mavi-yeşil yumurta, kuyruksuz.",ds:"Güney Amerika'nın gizemli ırkı.",img:"🐓"},
+  "Orpington":{flag:"🇬🇧",o:"İngiltere",s:"Büyük",t:"Çok Uysal",e:"Açık Kahve",ec:"#DEB887",n:"175–200/yıl",c:"#F39C12",bg:"#FEF9E7",tr:"Kabarık altın tüyler.",ds:"1886'da geliştirildi. Soğuk kışlarda verimli.",img:"🐔"},
+  "Wyandotte":{flag:"🇺🇸",o:"ABD",s:"Büyük",t:"Sakin",e:"Kahverengi",ec:"#A0522D",n:"200–240/yıl",c:"#8E44AD",bg:"#F5EEF8",tr:"Gümüş-siyah dantel tüy deseni.",ds:"Dona dayanıklı, hem güzel hem verimli.",img:"🐓"},
+  "Plymouth Rock":{flag:"🇺🇸",o:"ABD",s:"Büyük",t:"Sakin",e:"Kahverengi",ec:"#BC8A5F",n:"200–280/yıl",c:"#607D8B",bg:"#ECEFF1",tr:"Siyah-beyaz çizgili klasik Amerikan.",ds:"1869'dan beri Amerikan çiftliğinin vazgeçilmezi.",img:"🐔"},
+  "Sussex":{flag:"🇬🇧",o:"İngiltere",s:"Büyük",t:"Uysal",e:"Krem",ec:"#F5E6C8",n:"250–275/yıl",c:"#9C8B6E",bg:"#F9F6EE",tr:"2000 yıllık geçmiş, meraklı.",ds:"En eski İngiliz ırklarından.",img:"🐓"},
+  "Australorp":{flag:"🇦🇺",o:"Avustralya",s:"Büyük",t:"Sakin",e:"Açık Kahve",ec:"#C9A96E",n:"250–300/yıl",c:"#1A237E",bg:"#E8EAF6",tr:"Dünya rekoru: 364 günde 364 yumurta!",ds:"Siyah tüyleri yeşil-mor parlaklık yapar.",img:"🐔"},
+  "Polish":{flag:"🇳🇱",o:"Hollanda",s:"Küçük-Orta",t:"Sakin",e:"Beyaz",ec:"#FAFAFA",n:"150–200/yıl",c:"#37474F",bg:"#ECEFF1",tr:"Başında pompon tüy kasketi.",ds:"Görüş alanı kısıtlı, biraz çekingen.",img:"🐓"},
+  "Hamburg":{flag:"🇩🇪",o:"Almanya",s:"Küçük",t:"Hareketli",e:"Beyaz",ec:"#FFFDE7",n:"200–250/yıl",c:"#00838F",bg:"#E0F7FA",tr:"Altın-siyah noktalı, zarif yapı.",ds:"14. yüzyıldan beri bilinen eski Avrupa ırkı.",img:"🐔"},
+  "Faverolle":{flag:"🇫🇷",o:"Fransa",s:"Büyük",t:"Çok Uysal",e:"Krem/Pembe",ec:"#FFCDD2",n:"150–180/yıl",c:"#C2185B",bg:"#FCE4EC",tr:"Sakalımsı yanak, tüylü ayak.",ds:"Paris piyasası için 1860'larda geliştirildi.",img:"🐓"},
+  "Cochin":{flag:"🇨🇳",o:"Çin",s:"Dev",t:"Çok Uysal",e:"Açık Kahve",ec:"#D4A76A",n:"100–130/yıl",c:"#7B1FA2",bg:"#F3E5F5",tr:"Balon gibi kabarık tüyler.",ds:"1845'te 'Tavuk Çılgınlığı'nı başlattı.",img:"🐔"},
+  "Dominique":{flag:"🇺🇸",o:"ABD",s:"Orta",t:"Sakin",e:"Kahverengi",ec:"#A07850",n:"180–230/yıl",c:"#546E7A",bg:"#ECEFF1",tr:"Amerika'nın en eski ırkı.",ds:"Kolonyal dönemden kalma nadir ırk.",img:"🐓"},
+  "Sebright":{flag:"🇬🇧",o:"İngiltere",s:"Çok Küçük",t:"Hareketli",e:"Beyaz/Krem",ec:"#FFF8E1",n:"60–80/yıl",c:"#F9A825",bg:"#FFFDE7",tr:"Dantel desenli minyatür mücevher.",ds:"1800'de Sir John Sebright geliştirdi.",img:"🐔"},
+  "Yerli Tavuk":{flag:"🇹🇷",o:"Türkiye",s:"Orta",t:"Aktif",e:"Krem/Kahve",ec:"#F0C080",n:"150–200/yıl",c:"#E53935",bg:"#FFEBEE",tr:"Her iklime uyum, güçlü bağışıklık.",ds:"Anadolu'nun bereketli toprağında yüzyıllarca şekillenmiş.",img:"🐓"},
+  "New Hampshire":{flag:"🇺🇸",o:"ABD",s:"Büyük",t:"Aktif",e:"Kahverengi",ec:"#C8A87A",n:"200–240/yıl",c:"#BF6A2A",bg:"#FDF3E7",tr:"Hızlı gelişen, erken yumurtlayan.",ds:"Rhode Island Red'den geliştirilen çift amaçlı ırk.",img:"🐔"},
+  "Ancona":{flag:"🇮🇹",o:"İtalya",s:"Küçük-Orta",t:"Hareketli",e:"Beyaz",ec:"#FEFEFE",n:"220–260/yıl",c:"#2C3E50",bg:"#ECF0F1",tr:"Siyah-beyaz benekli, enerjik.",ds:"Leghorn'a benzer verim, benzersiz desen.",img:"🐓"},
+  "Barnevelder":{flag:"🇳🇱",o:"Hollanda",s:"Büyük",t:"Sakin",e:"Koyu Kahve",ec:"#8B4513",n:"150–200/yıl",c:"#6B3A2A",bg:"#F5EDE8",tr:"Çift yönlü ok deseni.",ds:"Koyu kahve yumurtaları ile ünlü.",img:"🐔"},
+  "Welsummer":{flag:"🇳🇱",o:"Hollanda",s:"Orta-Büyük",t:"Aktif",e:"Koyu Benekli",ec:"#7B3F00",n:"160–200/yıl",c:"#8B6914",bg:"#FDF5E0",tr:"Benekli koyu yumurta.",ds:"Cornflakes kutusundaki horoz bu ırktan ilham aldı.",img:"🐓"},
+  "Yokohama":{flag:"🇯🇵",o:"Japonya",s:"Orta",t:"Sakin",e:"Beyaz/Krem",ec:"#FFF8DC",n:"80–100/yıl",c:"#FF4500",bg:"#FFF3E0",tr:"Kuyruk tüyleri 1 metreyi geçer!",ds:"Japon samuray kültüründen ilham alan süs ırkı.",img:"🐔"},
+  "Lakenvelder":{flag:"🇩🇪",o:"Almanya",s:"Küçük-Orta",t:"Aktif",e:"Beyaz",ec:"#FAFAFA",n:"150–180/yıl",c:"#1565C0",bg:"#E3F2FD",tr:"Siyah-beyaz iki renkli gövde.",ds:"Almanya ve Hollanda kökenli nadir ırk.",img:"🐓"},
+};
+
+/* ── HELPERS ─────────────────────────────────────── */
+const MCats=["Tümü","Antibiyotik","Antiparaziter","Vitamin","Mineral","Destek","Hijyen","Aşı"];
+const ECats=["Tümü","Yemlik","Suluk","Folluk","Kümes","Hijyen","Ekipman"];
+const MT=["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+function today(){return new Date().toISOString().slice(0,10);}
+function thisM(){return new Date().toISOString().slice(0,7);}
+function gT(){return new Date().toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"});}
+function fd(d){return new Date(d).toLocaleDateString("tr-TR",{day:"numeric",month:"short"});}
+function mLbl(ym){const[y,m]=ym.split("-");return`${MT[parseInt(m)-1]} ${y}`;}
+function pm(ym){const d=new Date(ym+"-01");d.setMonth(d.getMonth()-1);return d.toISOString().slice(0,7);}
+function nm(ym){const d=new Date(ym+"-01");d.setMonth(d.getMonth()+1);return d.toISOString().slice(0,7);}
+const hc=h=>h>=80?"g":h>=60?"m":"b";
+
+const INIT_CH=[
+  {id:1,name:"Sarı Kanat",breed:"Leghorn",age:"2 yaşında",health:95,hNote:"Sağlıklı",eggs:6},
+  {id:2,name:"Kızıl",breed:"Rhode Island Red",age:"1.5 yaşında",health:78,hNote:"Hafif öksürük",eggs:4},
+  {id:3,name:"Pamuk",breed:"Silkie",age:"3 yaşında",health:88,hNote:"Sağlıklı",eggs:3},
+  {id:4,name:"Devrim",breed:"Brahma",age:"2.5 yaşında",health:92,hNote:"Sağlıklı",eggs:2},
+];
+
+const SUGG=["Yumurta verimi nasıl artırılır?","Koksidyoz belirtileri?","Kış bakımı nasıl?","Yumurta kabuğu neden yumuşak?","Newcastle aşısı ne zaman?"];
+
+const INIT_POSTS=[
+  {id:1,user:"AhmetÇiftçi",avatar:"👨‍🌾",time:"2 saat önce",tag:"Sağlık",text:"Merhaba arkadaşlar! Brahma tavuklarımda öksürük var, oksitetrasiklin mi versem?",likes:5,comments:[{user:"MehmetBey",av:"👴",text:"Evet 3 gün verdim, geçti."},{user:"AyşeHanım",av:"👩‍🌾",text:"Tilosin daha etkili bende."}]},
+  {id:2,user:"FatmaHanım",avatar:"👩‍🌾",time:"5 saat önce",tag:"Irk",text:"Araucana ırkından 6 adet aldım, gerçekten mavi yumurta yumurtluyor! Harika bir his.",likes:12,comments:[{user:"AhmetÇiftçi",av:"👨‍🌾",text:"Nereden temin ettiniz?"}]},
+  {id:3,user:"SinemTavukçu",avatar:"🧑‍🌾",time:"1 gün önce",tag:"Ekipman",text:"Nipel suluk sistemi kurdum, çok memnunum. Su israfı %90 azaldı.",likes:8,comments:[]},
+  {id:4,user:"MehmetBey",avatar:"👴",time:"2 gün önce",tag:"Yem",text:"Kışın sürüye elma sirkesi veriyorum suda. Bağırsak sağlığı için çok iyi!",likes:15,comments:[{user:"FatmaHanım",av:"👩‍🌾",text:"Metal sulukta kullanmayın değil mi?"},{user:"MehmetBey",av:"👴",text:"Evet, kesinlikle plastik kullanın."}]},
+];
+
+const POST_TAGS=["Tümü","Genel","Sağlık","Irk","Ekipman","Yem","İlaç","Kümes","Yumurta"];
+const TAG_COLORS={Sağlık:{bg:"#FFEBEE",c:"#C62828"},Irk:{bg:"#E3F2FD",c:"#0D47A1"},Ekipman:{bg:"#FFF8E1",c:"#E65100"},Yem:{bg:"#E8F5E9",c:"#2E7D32"},İlaç:{bg:"#F3E5F5",c:"#6A1B9A"},Kümes:{bg:"#ECEFF1",c:"#37474F"},Yumurta:{bg:"#FFF3E0",c:"#E65100"},Genel:{bg:"#F5F5F5",c:"#616161"}};
+
+/* ── STYLES ──────────────────────────────────────── */
+const S=`
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+:root{--cr:#FDF6E3;--wm:#F5E6C8;--dk:#3D2B1F;--gn:#5A7A4A;--gl:#E8F0E4;--or:#E8843A;--rd:#C0392B;--sh:0 3px 16px rgba(61,43,31,0.1);--ra:15px;}
+body{font-family:'DM Sans',sans-serif;background:var(--cr);color:var(--dk);min-height:100vh;}
+.app{max-width:430px;margin:0 auto;min-height:100vh;background:var(--cr);}
+.hdr{background:var(--dk);padding:44px 18px 20px;position:relative;overflow:hidden;}
+.hdr::before{content:'';position:absolute;top:-50px;right:-40px;width:140px;height:140px;background:var(--or);border-radius:50%;opacity:.15;}
+.hdr-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
+.hdr h1{font-family:'Fraunces',serif;font-size:22px;color:var(--cr);line-height:1.2;}
+.hdr h1 span{color:var(--or);}
+.pills{display:flex;gap:7px;flex-wrap:wrap;}
+.pill{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);border-radius:50px;padding:5px 11px;color:var(--cr);font-size:10px;font-weight:500;display:flex;align-items:center;gap:4px;}
+.pill .dot{width:5px;height:5px;background:var(--or);border-radius:50%;animation:pulse 2s infinite;}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:.5;transform:scale(1.4);}}
+.nav{background:var(--dk);padding:0 5px 11px;display:grid;grid-template-columns:repeat(8,1fr);gap:3px;}
+.nb{padding:6px 1px;background:transparent;border:1px solid rgba(255,255,255,.1);border-radius:7px;color:rgba(255,255,255,.4);font-family:'DM Sans',sans-serif;font-size:8px;font-weight:500;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;}
+.nb.on{background:var(--or);border-color:var(--or);color:white;}
+.nb span:first-child{font-size:13px;}
+.ct{padding:13px 12px 85px;}
+.stitle{font-family:'Fraunces',serif;font-size:17px;margin-bottom:12px;display:flex;align-items:center;gap:6px;}
+.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px;}
+.ccard{background:white;border-radius:var(--ra);padding:11px;box-shadow:var(--sh);cursor:pointer;border:2px solid transparent;}
+.ccard:active{opacity:.85;}
+.ctop{display:flex;align-items:center;gap:6px;margin-bottom:4px;}
+.cemi{font-size:20px;}
+.cname{font-family:'Fraunces',serif;font-size:11px;font-weight:700;line-height:1.2;}
+.cbadge{font-size:9px;font-weight:700;padding:2px 5px;border-radius:4px;margin-bottom:4px;display:inline-block;}
+.cegg{display:flex;align-items:center;gap:3px;font-size:9px;color:#888;margin-bottom:5px;}
+.edot{width:7px;height:7px;border-radius:50%;border:1px solid rgba(0,0,0,.1);flex-shrink:0;}
+.hrow{display:flex;align-items:center;gap:4px;}
+.hbar{flex:1;height:3px;background:#eee;border-radius:2px;overflow:hidden;}
+.hfill{height:100%;border-radius:2px;}
+.hfill.g{background:var(--gn);}
+.hfill.m{background:var(--or);}
+.hfill.b{background:var(--rd);}
+.hnote{font-size:8px;color:#aaa;margin-top:2px;font-style:italic;}
+.addcard{background:#FDF0E6;border:2px dashed var(--or);border-radius:var(--ra);display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;min-height:120px;gap:5px;}
+.addcard span{font-size:22px;}
+.addcard p{font-size:10px;color:var(--or);font-weight:600;text-align:center;}
+.card{background:white;border-radius:var(--ra);padding:14px;box-shadow:var(--sh);margin-bottom:10px;}
+.card h3{font-family:'Fraunces',serif;font-size:13px;margin-bottom:10px;display:flex;align-items:center;gap:5px;}
+.row{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid #f5f0e8;font-size:11px;}
+.row:last-child{border-bottom:none;}
+.row .lb{color:#888;}
+.row .vl{font-weight:600;}
+.row .vl.g{color:var(--gn);}
+.row .vl.o{color:var(--or);}
+.row .vl.r{color:var(--rd);}
+.tabs{display:flex;gap:4px;margin-bottom:10px;}
+.tab{flex:1;padding:7px;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:8px;font-family:'DM Sans',sans-serif;font-size:10px;font-weight:600;cursor:pointer;text-align:center;color:#888;}
+.tab.on{background:var(--or);color:white;border-color:var(--or);}
+.tab.on.gn{background:var(--gn);border-color:var(--gn);}
+.lf{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;}
+.lr{display:flex;gap:6px;align-items:center;}
+.ll{font-size:10px;font-weight:600;color:#888;min-width:65px;flex-shrink:0;}
+.li{flex:1;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:8px;padding:7px 10px;font-family:'DM Sans',sans-serif;font-size:11px;outline:none;color:var(--dk);}
+.li:focus{border-color:var(--or);}
+.lbtn{background:var(--or);color:white;border:none;border-radius:8px;padding:9px;font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;cursor:pointer;width:100%;}
+.lbtn:active{opacity:.85;}
+.loglist{display:flex;flex-direction:column;gap:4px;}
+.logitem{background:var(--cr);border-radius:8px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;font-size:10px;}
+.li-date{color:#bbb;}
+.li-val{font-weight:700;}
+.divider{height:1px;background:#f0ece4;margin:8px 0;}
+.lbl-sm{font-size:10px;font-weight:700;color:#888;margin-bottom:6px;}
+.empty{text-align:center;color:#ccc;font-size:11px;padding:16px 0;}
+.ie-entry{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f5f0e8;font-size:11px;}
+.ie-entry:last-child{border-bottom:none;}
+.ie-badge{padding:1px 6px;border-radius:18px;font-size:9px;font-weight:700;}
+.ie-badge.inc{background:#E8F5E9;color:#2E7D32;}
+.ie-badge.exp{background:#FFEBEE;color:#C62828;}
+.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;}
+.si{background:white;border-radius:12px;padding:10px;text-align:center;box-shadow:var(--sh);}
+.si .si-icon{font-size:18px;margin-bottom:2px;}
+.si .si-val{font-family:'Fraunces',serif;font-size:16px;font-weight:700;}
+.si .si-lbl{font-size:9px;color:#888;margin-top:1px;}
+.mcat-tabs{display:flex;gap:4px;margin-bottom:10px;overflow-x:auto;padding-bottom:2px;}
+.mcat-tabs::-webkit-scrollbar{display:none;}
+.mct{flex-shrink:0;padding:4px 9px;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:16px;font-size:9px;font-weight:600;cursor:pointer;color:#888;}
+.mct.on{background:var(--dk);color:white;border-color:var(--dk);}
+.mcard{background:white;border-radius:12px;padding:12px;margin-bottom:8px;box-shadow:var(--sh);border-left:3px solid #eee;}
+.mcard-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px;}
+.mcard-name{font-family:'Fraunces',serif;font-size:12px;font-weight:700;}
+.mbadge{font-size:9px;padding:2px 6px;border-radius:14px;font-weight:700;}
+.mcard-desc{font-size:10px;color:#666;margin-bottom:5px;line-height:1.5;}
+.mdose{background:var(--gl);border-radius:5px;padding:4px 7px;font-size:9px;color:var(--gn);font-weight:600;margin-bottom:3px;}
+.mwarn{background:#FFF8E1;border-radius:5px;padding:4px 7px;font-size:9px;color:#E65100;}
+.mrecbtn{width:100%;margin-top:7px;background:var(--dk);color:white;border:none;border-radius:7px;padding:7px;font-family:'DM Sans',sans-serif;font-size:10px;font-weight:600;cursor:pointer;}
+.bsearch{width:100%;background:white;border:1.5px solid #e8e0d0;border-radius:10px;padding:9px 12px;font-family:'DM Sans',sans-serif;font-size:12px;outline:none;color:var(--dk);margin-bottom:8px;}
+.bsearch:focus{border-color:var(--or);}
+.eqcard{background:white;border-radius:12px;padding:12px;margin-bottom:8px;box-shadow:var(--sh);display:flex;gap:10px;}
+.eq-icon{font-size:24px;width:40px;height:40px;background:var(--cr);border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.eq-info{flex:1;min-width:0;}
+.eq-name{font-family:'Fraunces',serif;font-size:12px;font-weight:700;margin-bottom:1px;}
+.eq-price{font-size:10px;font-weight:700;color:var(--or);margin-bottom:3px;}
+.eq-desc{font-size:10px;color:#666;margin-bottom:3px;line-height:1.5;}
+.eq-tip{font-size:9px;color:var(--gn);font-weight:600;background:var(--gl);border-radius:5px;padding:3px 6px;margin-bottom:5px;display:inline-block;}
+.shops-row{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;}
+.shop-link{display:inline-flex;align-items:center;gap:3px;padding:3px 7px;background:var(--cr);border:1px solid #e8e0d0;border-radius:14px;font-size:9px;font-weight:600;color:var(--dk);text-decoration:none;}
+.shop-link:hover{background:var(--wm);}
+.bcard{background:white;border-radius:var(--ra);margin-bottom:8px;box-shadow:var(--sh);overflow:hidden;}
+.bhdr{padding:11px 12px;display:flex;align-items:center;gap:9px;cursor:pointer;}
+.bav{width:42px;height:42px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0;}
+.binfo{flex:1;min-width:0;}
+.bname{font-family:'Fraunces',serif;font-size:13px;font-weight:700;margin-bottom:1px;}
+.borg{font-size:10px;color:#888;margin-bottom:3px;}
+.btags{display:flex;gap:3px;flex-wrap:wrap;}
+.btag{font-size:9px;padding:2px 5px;border-radius:12px;font-weight:600;}
+.bbody{padding:0 12px 12px;border-top:1px solid #f5f0e8;}
+.btrait{font-size:11px;font-weight:600;padding-top:9px;margin-bottom:3px;}
+.bdesc{font-size:10px;color:#666;line-height:1.6;margin-bottom:7px;}
+.beggrow{display:flex;align-items:center;gap:5px;font-size:10px;margin-bottom:7px;}
+.beggball{width:12px;height:14px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;border:1px solid rgba(0,0,0,.1);flex-shrink:0;}
+.baddbtn{width:100%;background:var(--or);color:white;border:none;border-radius:7px;padding:7px;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:600;cursor:pointer;}
+/* COMMUNITY */
+.post-card{background:white;border-radius:var(--ra);padding:13px;margin-bottom:9px;box-shadow:var(--sh);}
+.post-hdr{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+.post-av{width:34px;height:34px;border-radius:50%;background:var(--wm);display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;}
+.post-user{font-weight:700;font-size:12px;}
+.post-time{font-size:9px;color:#bbb;}
+.post-tb{padding:2px 7px;border-radius:14px;font-size:9px;font-weight:700;margin-left:auto;}
+.post-text{font-size:12px;line-height:1.6;color:#444;margin-bottom:8px;}
+.post-actions{display:flex;gap:7px;align-items:center;margin-bottom:7px;}
+.post-like{background:none;border:1.5px solid #e8e0d0;border-radius:14px;padding:3px 9px;font-size:10px;cursor:pointer;display:flex;align-items:center;gap:3px;}
+.post-like.liked{background:#FFEBEE;border-color:var(--rd);color:var(--rd);}
+.post-comments{border-top:1px solid #f5f0e8;padding-top:7px;}
+.comment{display:flex;gap:6px;margin-bottom:5px;}
+.comment-av{font-size:13px;flex-shrink:0;}
+.comment-body{background:var(--cr);border-radius:7px;padding:5px 8px;font-size:10px;flex:1;}
+.comment-user{font-weight:700;font-size:9px;margin-bottom:2px;}
+.new-post-card{background:white;border-radius:var(--ra);padding:13px;margin-bottom:10px;box-shadow:var(--sh);border:2px dashed var(--or);}
+.new-post-area{width:100%;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:8px;padding:8px;font-family:'DM Sans',sans-serif;font-size:11px;outline:none;color:var(--dk);resize:none;min-height:65px;margin-bottom:6px;}
+.new-post-area:focus{border-color:var(--or);}
+.new-post-foot{display:flex;gap:5px;align-items:center;}
+.npt-sel{flex:1;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:7px;padding:5px 8px;font-family:'DM Sans',sans-serif;font-size:10px;outline:none;}
+.post-submit{background:var(--or);color:white;border:none;border-radius:7px;padding:6px 12px;font-family:'DM Sans',sans-serif;font-size:10px;font-weight:600;cursor:pointer;}
+.comment-row{display:flex;gap:4px;margin-top:6px;}
+.comment-inp{flex:1;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:7px;padding:5px 8px;font-family:'DM Sans',sans-serif;font-size:10px;outline:none;color:var(--dk);}
+.comment-send{background:var(--dk);color:white;border:none;border-radius:7px;padding:5px 10px;font-size:10px;cursor:pointer;font-weight:600;}
+/* STATS */
+.month-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:11px;}
+.month-nav button{background:white;border:1.5px solid #e8e0d0;border-radius:7px;padding:5px 10px;font-family:'DM Sans',sans-serif;font-size:11px;cursor:pointer;}
+.month-nav span{font-family:'Fraunces',serif;font-size:14px;font-weight:700;}
+.chart-row{display:flex;align-items:flex-end;gap:5px;height:60px;margin-top:6px;}
+.cbar-w{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;}
+.cbar{width:100%;border-radius:3px 3px 0 0;min-height:2px;}
+.cbar-lbl{font-size:8px;color:#bbb;}
+.cbar-num{font-size:8px;font-weight:700;}
+.avg-badge{display:inline-flex;align-items:center;gap:4px;background:#E8F5E9;border-radius:8px;padding:4px 9px;font-size:10px;color:var(--gn);font-weight:700;margin-left:auto;}
+/* CHAT */
+.chatbox{background:white;border-radius:var(--ra);box-shadow:var(--sh);overflow:hidden;margin-bottom:12px;}
+.chdr{background:var(--dk);padding:11px 14px;display:flex;align-items:center;gap:7px;}
+.cav{width:30px;height:30px;background:var(--or);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;}
+.chdr-info h3{font-family:'Fraunces',serif;color:white;font-size:12px;}
+.chdr-info p{color:rgba(255,255,255,.4);font-size:9px;}
+.online{width:6px;height:6px;background:#4CAF50;border-radius:50%;margin-left:auto;animation:pulse 2s infinite;}
+.msgs{padding:12px;max-height:270px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;}
+.msgs::-webkit-scrollbar{width:3px;}
+.msgs::-webkit-scrollbar-thumb{background:#ddd;border-radius:2px;}
+.msg{max-width:83%;}
+.msg.user{align-self:flex-end;}
+.msg.ai{align-self:flex-start;}
+.mb{padding:7px 11px;border-radius:12px;font-size:12px;line-height:1.5;}
+.msg.user .mb{background:var(--or);color:white;border-bottom-right-radius:3px;}
+.msg.ai .mb{background:var(--gl);color:var(--dk);border-bottom-left-radius:3px;}
+.mt{font-size:9px;color:#bbb;margin-top:2px;padding:0 3px;}
+.msg.user .mt{text-align:right;}
+.typing{display:flex;gap:3px;padding:7px 11px;background:var(--gl);border-radius:12px;border-bottom-left-radius:3px;width:fit-content;}
+.td{width:5px;height:5px;background:var(--gn);border-radius:50%;animation:typ 1.2s infinite;}
+.td:nth-child(2){animation-delay:.2s;}
+.td:nth-child(3){animation-delay:.4s;}
+@keyframes typ{0%,60%,100%{transform:translateY(0);opacity:.4;}30%{transform:translateY(-4px);opacity:1;}}
+.cfoot{padding:8px;border-top:1px solid #f0ece4;display:flex;gap:5px;align-items:center;}
+.cinp{flex:1;background:var(--cr);border:1.5px solid #e8e0d0;border-radius:9px;padding:7px 10px;font-family:'DM Sans',sans-serif;font-size:11px;outline:none;color:var(--dk);resize:none;max-height:55px;}
+.cinp:focus{border-color:var(--or);}
+.send{width:34px;height:34px;background:var(--or);border:none;border-radius:9px;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.send:disabled{opacity:.45;cursor:not-allowed;}
+.chips{display:flex;gap:5px;padding:0 8px 8px;overflow-x:auto;}
+.chips::-webkit-scrollbar{display:none;}
+.chip{flex-shrink:0;background:var(--wm);border:none;border-radius:16px;padding:3px 9px;font-family:'DM Sans',sans-serif;font-size:10px;color:#8B5E3C;font-weight:500;cursor:pointer;white-space:nowrap;}
+.ov{position:fixed;inset:0;background:rgba(61,43,31,.5);z-index:50;display:flex;align-items:flex-end;animation:fi .2s ease;}
+@keyframes fi{from{opacity:0;}to{opacity:1;}}
+.modal{width:100%;max-width:430px;margin:0 auto;background:var(--cr);border-radius:18px 18px 0 0;padding:18px 15px 32px;animation:su .3s ease;max-height:90vh;overflow-y:auto;}
+@keyframes su{from{transform:translateY(100%);}to{transform:translateY(0);}}
+.mhandle{width:34px;height:3px;background:#ddd;border-radius:2px;margin:0 auto 14px;}
+.modal h2{font-family:'Fraunces',serif;font-size:19px;margin-bottom:14px;}
+.fg{margin-bottom:10px;}
+.fl{font-size:10px;font-weight:600;color:#888;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;display:block;}
+.fi{width:100%;background:white;border:1.5px solid #e8e0d0;border-radius:9px;padding:9px 11px;font-family:'DM Sans',sans-serif;font-size:12px;outline:none;color:var(--dk);}
+.fi:focus{border-color:var(--or);}
+.fsel{width:100%;background:white;border:1.5px solid #e8e0d0;border-radius:9px;padding:9px 11px;font-family:'DM Sans',sans-serif;font-size:12px;outline:none;color:var(--dk);appearance:none;}
+.sbtn{width:100%;background:var(--or);color:white;border:none;border-radius:11px;padding:13px;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;margin-top:5px;}
+.sbtn:active{opacity:.85;}
+.cbtn{width:100%;background:transparent;color:#999;border:none;padding:9px;font-family:'DM Sans',sans-serif;font-size:11px;cursor:pointer;}
+.notif{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--dk);color:white;padding:9px 14px;border-radius:9px;font-size:11px;z-index:100;white-space:nowrap;box-shadow:0 5px 18px rgba(0,0,0,.2);animation:ni .3s ease;}
+@keyframes ni{from{opacity:0;transform:translateX(-50%) translateY(-7px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}
+.censored-warn{background:#FFF8E1;border-radius:7px;padding:5px 9px;font-size:10px;color:#E65100;margin-bottom:6px;display:none;}
+.censored-warn.show{display:block;}
+textarea{resize:none;}
+`;
+
+/* ── APP COMPONENT ───────────────────────────────── */
+export default function App(){
+  const[tab,setTab]=useState("home");
+  const[chickens,setChickens]=useState(INIT_CH);
+  const[eggLogs,setEggLogs]=useState([{date:today(),count:18,note:"Normal"}]);
+  const[feedLogs,setFeedLogs]=useState([{date:today(),kg:2.5,note:"Karma yem"}]);
+  const[txns,setTxns]=useState([{id:1,date:today(),type:"income",cat:"Yumurta Satışı",amount:180,note:"20 adet"},{id:2,date:today(),type:"expense",cat:"Yem Alımı",amount:250,note:"25kg"}]);
+  const[medLogs,setMedLogs]=useState([{id:1,date:today(),mn:"Vitamin AD3E",dose:"5ml",note:"Takviye"}]);
+  const[eggIn,setEggIn]=useState({date:today(),count:"",note:""});
+  const[feedIn,setFeedIn]=useState({date:today(),kg:"",note:""});
+  const[txnIn,setTxnIn]=useState({date:today(),type:"income",cat:"Yumurta Satışı",amount:"",note:""});
+  const[medIn,setMedIn]=useState({date:today(),dose:"",note:""});
+  const[logTab,setLogTab]=useState("egg");
+  const[ieTab,setIeTab]=useState("all");
+  const[medCat,setMedCat]=useState("Tümü");
+  const[medSearch,setMedSearch]=useState("");
+  const[eqCat,setEqCat]=useState("Tümü");
+  const[eqSearch,setEqSearch]=useState("");
+  const[breedSearch,setBreedSearch]=useState("");
+  const[expandedBreed,setExpandedBreed]=useState(null);
+  const[statsMonth,setStatsMonth]=useState(thisM());
+  const[msgs,setMsgs]=useState([{role:"ai",time:gT(),text:"Merhaba! Ben TavukAI 🐔 İlaç tavsiyeleri, ekipman, ırk bilgisi — her konuda yardımcıyım!"}]);
+  const[chatIn,setChatIn]=useState("");
+  const[aiLoad,setAiLoad]=useState(false);
+  const[showAddCh,setShowAddCh]=useState(false);
+  const[showMedM,setShowMedM]=useState(null);
+  const[showHealthM,setShowHealthM]=useState(null);
+  const[healthEdit,setHealthEdit]=useState({health:90,hNote:""});
+  const[newCh,setNewCh]=useState({name:"",breed:"Leghorn",age:""});
+  const[notif,setNotif]=useState(null);
+  // Community
+  const[posts,setPosts]=useState(INIT_POSTS);
+  const[newPost,setNewPost]=useState({text:"",tag:"Genel"});
+  const[commSearch,setCommSearch]=useState("");
+  const[postTagFilter,setPostTagFilter]=useState("Tümü");
+  const[commentInputs,setCommentInputs]=useState({});
+  const[likedPosts,setLikedPosts]=useState([]);
+  const[censorWarn,setCensorWarn]=useState(false);
+  const endRef=useRef(null);
+  useEffect(()=>{endRef.current?.scrollIntoView({behavior:"smooth"});},[msgs,aiLoad]);
+  const showN=msg=>{setNotif(msg);setTimeout(()=>setNotif(null),2200);};
+
+  const sendAI=async text=>{
+    const t=text||chatIn.trim();if(!t||aiLoad)return;setChatIn("");
+    const ctx=chickens.map(c=>`${c.name}(${c.breed},${c.health}%)`).join(", ");
+    setMsgs(p=>[...p,{role:"user",text:t,time:gT()}]);setAiLoad(true);
+    try{
+      const r=await fetch(AAPI,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1000,system:`Sen TavukAI, kümes danışmanısın. Çiftlik: ${ctx}. Kısa, pratik Türkçe cevaplar ver. Max 4 cümle.`,messages:[{role:"user",content:t}]})});
+      const d=await r.json();
+      setMsgs(p=>[...p,{role:"ai",text:d.content?.[0]?.text||"Sorun oluştu.",time:gT()}]);
+    }catch{setMsgs(p=>[...p,{role:"ai",text:"Bağlantı hatası.",time:gT()}]);}
+    setAiLoad(false);
+  };
+
+  const addCh=()=>{if(!newCh.name)return;const c={id:Date.now(),name:newCh.name,breed:newCh.breed,age:newCh.age||"Bilinmiyor",health:90,hNote:"Yeni eklendi",eggs:3};setChickens(p=>[...p,c]);setShowAddCh(false);setNewCh({name:"",breed:"Leghorn",age:""});showN(`🐔 ${c.name} eklendi!`);};
+  const saveHealth=()=>{if(!showHealthM)return;setChickens(p=>p.map(c=>c.id===showHealthM.id?{...c,health:Number(healthEdit.health),hNote:healthEdit.hNote}:c));setShowHealthM(null);showN("💚 Sağlık güncellendi!");};
+  const addEgg=()=>{if(!eggIn.count)return;setEggLogs(p=>[{date:eggIn.date,count:Number(eggIn.count),note:eggIn.note},...p]);setEggIn(p=>({...p,count:"",note:""}));showN(`🥚 ${eggIn.count} yumurta kaydedildi!`);};
+  const addFeed=()=>{if(!feedIn.kg)return;setFeedLogs(p=>[{date:feedIn.date,kg:Number(feedIn.kg),note:feedIn.note},...p]);setFeedIn(p=>({...p,kg:"",note:""}));showN(`🌾 ${feedIn.kg}kg yem kaydedildi!`);};
+  const addTxn=()=>{if(!txnIn.amount)return;setTxns(p=>[{id:Date.now(),...txnIn,amount:Number(txnIn.amount)},...p]);setTxnIn(p=>({...p,amount:"",note:""}));showN(txnIn.type==="income"?"💰 Gelir kaydedildi!":"💸 Gider kaydedildi!");};
+  const addMed=()=>{if(!medIn.dose||!showMedM)return;setMedLogs(p=>[{id:Date.now(),date:medIn.date,mn:showMedM.n,dose:medIn.dose,note:medIn.note},...p]);setShowMedM(null);setMedIn({date:today(),dose:"",note:""});showN(`💊 ${showMedM.n} kaydedildi!`);};
+
+  // Community with censorship
+  const submitPost=()=>{
+    if(!newPost.text.trim())return;
+    if(hasBadWord(newPost.text)){
+      const censored=censorText(newPost.text);
+      const p={id:Date.now(),user:"Sen",avatar:"🧑‍🌾",time:"Az önce",tag:newPost.tag,text:censored,likes:0,comments:[]};
+      setPosts(prev=>[p,...prev]);
+      setNewPost({text:"",tag:"Genel"});
+      setCensorWarn(true);setTimeout(()=>setCensorWarn(false),3000);
+      showN("⚠️ Uygunsuz kelimeler sansürlendi");
+      return;
+    }
+    const p={id:Date.now(),user:"Sen",avatar:"🧑‍🌾",time:"Az önce",tag:newPost.tag,text:newPost.text,likes:0,comments:[]};
+    setPosts(prev=>[p,...prev]);
+    setNewPost({text:"",tag:"Genel"});
+    showN("📢 Gönderi paylaşıldı!");
+  };
+  const submitComment=(postId)=>{
+    const txt=commentInputs[postId]||"";
+    if(!txt.trim())return;
+    const censored=censorText(txt);
+    setPosts(prev=>prev.map(p=>p.id===postId?{...p,comments:[...p.comments,{user:"Sen",av:"🧑‍🌾",text:censored}]}:p));
+    setCommentInputs(prev=>({...prev,[postId]:""}));
+    if(hasBadWord(txt))showN("⚠️ Uygunsuz ifadeler sansürlendi");
+  };
+  const toggleLike=(postId)=>{
+    if(likedPosts.includes(postId)){setLikedPosts(p=>p.filter(x=>x!==postId));setPosts(prev=>prev.map(p=>p.id===postId?{...p,likes:p.likes-1}:p));}
+    else{setLikedPosts(p=>[...p,postId]);setPosts(prev=>prev.map(p=>p.id===postId?{...p,likes:p.likes+1}:p));}
+  };
+
+  // Stats calculations
+  const todayEggs=eggLogs.filter(l=>l.date===today()).reduce((a,l)=>a+l.count,0);
+  const todayFeed=feedLogs.filter(l=>l.date===today()).reduce((a,l)=>a+l.kg,0);
+  const totalInc=txns.filter(t=>t.type==="income").reduce((a,t)=>a+t.amount,0);
+  const totalExp=txns.filter(t=>t.type==="expense").reduce((a,t)=>a+t.amount,0);
+  // Monthly
+  const mEggs=eggLogs.filter(l=>l.date.startsWith(statsMonth)).reduce((a,l)=>a+l.count,0);
+  const mFeed=feedLogs.filter(l=>l.date.startsWith(statsMonth)).reduce((a,l)=>a+l.kg,0);
+  const mInc=txns.filter(t=>t.date.startsWith(statsMonth)&&t.type==="income").reduce((a,t)=>a+t.amount,0);
+  const mExp=txns.filter(t=>t.date.startsWith(statsMonth)&&t.type==="expense").reduce((a,t)=>a+t.amount,0);
+  const mMeds=medLogs.filter(l=>l.date.startsWith(statsMonth));
+  // Monthly day count for averages
+  const mDays=(()=>{
+    const [y,m]=statsMonth.split("-").map(Number);
+    const daysInMonth=new Date(y,m,0).getDate();
+    const logsInMonth=eggLogs.filter(l=>l.date.startsWith(statsMonth));
+    const uniqueDays=[...new Set(logsInMonth.map(l=>l.date))].length;
+    return uniqueDays||1;
+  })();
+  const mEggAvg=mEggs>0?(mEggs/mDays).toFixed(1):"—";
+  const mFeedAvg=mFeed>0?(mFeed/mDays).toFixed(2):"—";
+  const mIncAvg=mInc>0?Math.round(mInc/mDays):"—";
+  const mExpAvg=mExp>0?Math.round(mExp/mDays):"—";
+  const last7=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return d.toISOString().slice(0,10);});
+  const week7=last7.map(d=>({day:new Date(d).toLocaleDateString("tr-TR",{weekday:"short"}),n:eggLogs.filter(l=>l.date===d).reduce((a,l)=>a+l.count,0)}));
+  const maxW=Math.max(...week7.map(d=>d.n),1);
+  const avgWeek=(week7.reduce((a,d)=>a+d.n,0)/7).toFixed(1);
+  const visTxns=txns.filter(t=>ieTab==="all"||t.type===ieTab);
+  const visMeds=MEDS.filter(m=>(medCat==="Tümü"||m.cat===medCat)&&(m.n.toLowerCase().includes(medSearch.toLowerCase())||m.desc.toLowerCase().includes(medSearch.toLowerCase())));
+  const visEq=EQ.filter(e=>(eqCat==="Tümü"||e.cat===eqCat)&&(e.name.toLowerCase().includes(eqSearch.toLowerCase())||e.desc.toLowerCase().includes(eqSearch.toLowerCase())));
+  const visBreeds=Object.entries(BREEDS).filter(([n,b])=>n.toLowerCase().includes(breedSearch.toLowerCase())||b.o.toLowerCase().includes(breedSearch.toLowerCase())||b.tr.toLowerCase().includes(breedSearch.toLowerCase()));
+  const visPosts=posts.filter(p=>(postTagFilter==="Tümü"||p.tag===postTagFilter)&&(p.text.toLowerCase().includes(commSearch.toLowerCase())||p.user.toLowerCase().includes(commSearch.toLowerCase())));
+
+  const TABS=[{id:"home",icon:"🏠",l:"Ana"},{id:"logs",icon:"📝",l:"Kayıt"},{id:"finance",icon:"💰",l:"Finans"},{id:"meds",icon:"💊",l:"İlaç"},{id:"equip",icon:"🔧",l:"Ekipman"},{id:"breeds",icon:"📖",l:"Irklar"},{id:"comm",icon:"💬",l:"Topluluk"},{id:"stats",icon:"📊",l:"İstatistik"}];
+
+  const MCatColor=(cat)=>({Antibiyotik:{bg:"#FFEBEE",c:"#C62828"},Antiparaziter:{bg:"#F3E5F5",c:"#6A1B9A"},Vitamin:{bg:"#FFF3E0",c:"#E65100"},Mineral:{bg:"#E0F2F1",c:"#004D40"},Destek:{bg:"#E8F5E9",c:"#1B5E20"},Hijyen:{bg:"#ECEFF1",c:"#37474F"},Aşı:{bg:"#E3F2FD",c:"#0D47A1"}}[cat]||{bg:"#f5f5f5",c:"#666"});
+
+  return(<>
+    <style>{S}</style>
+    <div className="app">
+      {notif&&<div className="notif">✅ {notif}</div>}
+      <div className="hdr">
+        <div className="hdr-top"><div><h1>Tavuk<br/><span>Çiftliğim</span></h1></div><div style={{fontSize:30}}>🐓</div></div>
+        <div className="pills">
+          <div className="pill"><span className="dot"/>{chickens.length} Tavuk</div>
+          <div className="pill">🥚{todayEggs}</div>
+          <div className="pill">🌾{todayFeed.toFixed(1)}kg</div>
+          <div className="pill">{MEDS.length} ilaç</div>
+        </div>
+      </div>
+      <div className="nav">{TABS.map(t=><button key={t.id} className={`nb ${tab===t.id?"on":""}`} onClick={()=>setTab(t.id)}><span>{t.icon}</span><span>{t.l}</span></button>)}</div>
+      <div className="ct">
+
+        {/* HOME */}
+        {tab==="home"&&(<>
+          <div style={{display:"flex",gap:5,marginBottom:12,overflowX:"auto",paddingBottom:2}}>
+            <button className="lbtn" style={{width:"auto",padding:"7px 11px",fontSize:10,flexShrink:0}} onClick={()=>{setTab("logs");setLogTab("egg");}}>🥚 Yumurta</button>
+            <button className="lbtn" style={{width:"auto",padding:"7px 11px",fontSize:10,flexShrink:0,background:"var(--gn)"}} onClick={()=>{setTab("logs");setLogTab("feed");}}>🌾 Yem</button>
+            <button className="lbtn" style={{width:"auto",padding:"7px 11px",fontSize:10,flexShrink:0,background:"#8E44AD"}} onClick={()=>setTab("finance")}>💰 Finans</button>
+            <button className="lbtn" style={{width:"auto",padding:"7px 11px",fontSize:10,flexShrink:0,background:"#1A237E"}} onClick={()=>setTab("meds")}>💊 İlaç</button>
+          </div>
+          <p className="stitle">🐔 Tavuklarım <span style={{fontSize:10,fontWeight:400,color:"#bbb"}}>— sağlık için tıkla</span></p>
+          <div className="cgrid">
+            {chickens.map(c=>{const b=BREEDS[c.breed];return(
+              <div key={c.id} className="ccard" style={{borderColor:b?b.c+"44":"transparent"}} onClick={()=>{setShowHealthM(c);setHealthEdit({health:c.health,hNote:c.hNote});}}>
+                <div className="ctop"><span className="cemi">{b?.img||"🐔"}</span><div className="cname">{c.name}</div></div>
+                {b&&<span className="cbadge" style={{background:b.bg,color:b.c}}>{b.flag} {c.breed}</span>}
+                <div className="cegg"><div className="edot" style={{background:b?.ec||"#ddd"}}/><span>{b?.e||"?"} · {c.eggs}/gün</span></div>
+                <div className="hrow"><div className="hbar"><div className={`hfill ${hc(c.health)}`} style={{width:`${c.health}%`}}/></div><span style={{fontSize:9,fontWeight:700,color:c.health>=80?"#5A7A4A":"#E8843A"}}>{c.health}%</span></div>
+                <div className="hnote">{c.hNote}</div>
+              </div>
+            );})}
+            <div className="addcard" onClick={()=>setShowAddCh(true)}><span>➕</span><p>Tavuk Ekle</p></div>
+          </div>
+          <div className="card">
+            <h3>📊 Bugünkü Özet</h3>
+            <div className="row"><span className="lb">Yumurta</span><span className="vl o">{todayEggs} adet</span></div>
+            <div className="row"><span className="lb">Yem</span><span className="vl">{todayFeed.toFixed(1)} kg</span></div>
+            <div className="row"><span className="lb">İlaç Kayıtları</span><span className="vl">{medLogs.filter(l=>l.date===today()).length}</span></div>
+            <div className="row"><span className="lb">Ort. Sağlık</span><span className="vl g">{Math.round(chickens.reduce((a,c)=>a+c.health,0)/chickens.length)}%</span></div>
+          </div>
+        </>)}
+
+        {/* LOGS */}
+        {tab==="logs"&&(<>
+          <p className="stitle">📝 Günlük Kayıtlar</p>
+          <div className="tabs"><button className={`tab ${logTab==="egg"?"on gn":""}`} onClick={()=>setLogTab("egg")}>🥚 Yumurta</button><button className={`tab ${logTab==="feed"?"on":""}`} onClick={()=>setLogTab("feed")}>🌾 Yem</button></div>
+          {logTab==="egg"&&<div className="card"><h3>🥚 Yumurta Kaydı</h3><div className="lf"><div className="lr"><span className="ll">Tarih</span><input type="date" className="li" value={eggIn.date} onChange={e=>setEggIn(p=>({...p,date:e.target.value}))}/></div><div className="lr"><span className="ll">Adet</span><input type="number" className="li" placeholder="Kaç?" value={eggIn.count} onChange={e=>setEggIn(p=>({...p,count:e.target.value}))}/></div><div className="lr"><span className="ll">Not</span><input className="li" placeholder="Not..." value={eggIn.note} onChange={e=>setEggIn(p=>({...p,note:e.target.value}))}/></div><button className="lbtn" onClick={addEgg}>🥚 Kaydet</button></div><div className="divider"/><div className="lbl-sm">SON KAYITLAR</div>{eggLogs.length===0&&<div className="empty">Kayıt yok</div>}<div className="loglist">{eggLogs.slice(0,12).map((l,i)=><div key={i} className="logitem"><div><span className="li-date">{fd(l.date)}</span>{l.note&&<span style={{marginLeft:4,color:"#bbb",fontSize:9}}>{l.note}</span>}</div><span className="li-val" style={{color:"var(--or)"}}>🥚{l.count}</span></div>)}</div></div>}
+          {logTab==="feed"&&<div className="card"><h3>🌾 Yem Kaydı</h3><div className="lf"><div className="lr"><span className="ll">Tarih</span><input type="date" className="li" value={feedIn.date} onChange={e=>setFeedIn(p=>({...p,date:e.target.value}))}/></div><div className="lr"><span className="ll">Miktar (kg)</span><input type="number" step="0.1" className="li" placeholder="kg?" value={feedIn.kg} onChange={e=>setFeedIn(p=>({...p,kg:e.target.value}))}/></div><div className="lr"><span className="ll">Not</span><input className="li" placeholder="Yem türü..." value={feedIn.note} onChange={e=>setFeedIn(p=>({...p,note:e.target.value}))}/></div><button className="lbtn" onClick={addFeed}>🌾 Kaydet</button></div><div className="divider"/><div className="lbl-sm">SON KAYITLAR</div>{feedLogs.length===0&&<div className="empty">Kayıt yok</div>}<div className="loglist">{feedLogs.slice(0,12).map((l,i)=><div key={i} className="logitem"><div><span className="li-date">{fd(l.date)}</span>{l.note&&<span style={{marginLeft:4,color:"#bbb",fontSize:9}}>{l.note}</span>}</div><span className="li-val" style={{color:"var(--gn)"}}>🌾{l.kg}kg</span></div>)}</div></div>}
+        </>)}
+
+        {/* FINANCE */}
+        {tab==="finance"&&(<>
+          <p className="stitle">💰 Gelir & Gider</p>
+          <div className="sgrid">
+            <div className="si" style={{background:"#E8F5E9"}}><div className="si-icon">📈</div><div className="si-val" style={{color:"var(--gn)"}}>₺{totalInc}</div><div className="si-lbl">Toplam Gelir</div></div>
+            <div className="si" style={{background:"#FFEBEE"}}><div className="si-icon">📉</div><div className="si-val" style={{color:"var(--rd)"}}>₺{totalExp}</div><div className="si-lbl">Toplam Gider</div></div>
+            <div className="si" style={{background:totalInc-totalExp>=0?"#E8F5E9":"#FFEBEE",gridColumn:"1/-1"}}><div className="si-icon">{totalInc-totalExp>=0?"✅":"⚠️"}</div><div className="si-val" style={{color:totalInc-totalExp>=0?"var(--gn)":"var(--rd)"}}>{totalInc-totalExp>=0?"+":""}₺{totalInc-totalExp}</div><div className="si-lbl">Net Kar/Zarar</div></div>
+          </div>
+          <div className="card"><h3>➕ Yeni Kayıt</h3>
+            <div className="tabs"><button className={`tab ${txnIn.type==="income"?"on gn":""}`} onClick={()=>setTxnIn(p=>({...p,type:"income",cat:"Yumurta Satışı"}))}>📈 Gelir</button><button className={`tab ${txnIn.type==="expense"?"on":""}`} onClick={()=>setTxnIn(p=>({...p,type:"expense",cat:"Yem Alımı"}))}>📉 Gider</button></div>
+            <div className="lf">
+              <div className="lr"><span className="ll">Tarih</span><input type="date" className="li" value={txnIn.date} onChange={e=>setTxnIn(p=>({...p,date:e.target.value}))}/></div>
+              <div className="lr"><span className="ll">Kategori</span><select className="li" style={{appearance:"none"}} value={txnIn.cat} onChange={e=>setTxnIn(p=>({...p,cat:e.target.value}))}>
+                {txnIn.type==="income"?["Yumurta Satışı","Et Satışı","Civciv Satışı","Gübre","Diğer"].map(c=><option key={c}>{c}</option>):["Yem Alımı","İlaç/Aşı","Ekipman","Elektrik/Su","Veteriner","Kümes Bakımı","Diğer"].map(c=><option key={c}>{c}</option>)}
+              </select></div>
+              <div className="lr"><span className="ll">Tutar ₺</span><input type="number" className="li" placeholder="₺" value={txnIn.amount} onChange={e=>setTxnIn(p=>({...p,amount:e.target.value}))}/></div>
+              <div className="lr"><span className="ll">Not</span><input className="li" placeholder="Not..." value={txnIn.note} onChange={e=>setTxnIn(p=>({...p,note:e.target.value}))}/></div>
+              <button className="lbtn" onClick={addTxn}>{txnIn.type==="income"?"💰 Gelir Kaydet":"💸 Gider Kaydet"}</button>
+            </div>
+          </div>
+          <div className="card"><h3>📋 Hareketler</h3>
+            <div className="tabs"><button className={`tab ${ieTab==="all"?"on":""}`} onClick={()=>setIeTab("all")}>Tümü</button><button className={`tab ${ieTab==="income"?"on gn":""}`} onClick={()=>setIeTab("income")}>Gelir</button><button className={`tab ${ieTab==="expense"?"on":""}`} onClick={()=>setIeTab("expense")}>Gider</button></div>
+            {visTxns.length===0&&<div className="empty">Kayıt yok</div>}
+            {visTxns.map(t=><div key={t.id} className="ie-entry"><div><div style={{fontWeight:600,fontSize:11}}>{t.cat}</div><div style={{fontSize:9,color:"#bbb"}}>{fd(t.date)}{t.note&&` · ${t.note}`}</div></div><div style={{display:"flex",alignItems:"center",gap:5}}><span style={{fontWeight:700,fontSize:12,color:t.type==="income"?"var(--gn)":"var(--rd)"}}>{t.type==="income"?"+":"-"}₺{t.amount}</span><span className={`ie-badge ${t.type==="income"?"inc":"exp"}`}>{t.type==="income"?"Gelir":"Gider"}</span></div></div>)}
+          </div>
+        </>)}
+
+        {/* MEDS */}
+        {tab==="meds"&&(<>
+          <p className="stitle">💊 İlaç & Aşı <span style={{fontSize:10,fontWeight:400,color:"#aaa"}}>({MEDS.length})</span></p>
+          <div className="card"><h3>📋 Son Kayıtlar</h3>{medLogs.length===0&&<div className="empty">Kayıt yok</div>}{medLogs.slice(0,4).map((l,i)=><div key={l.id} className="ie-entry"><div><div style={{fontWeight:600,fontSize:11}}>{l.mn}</div><div style={{fontSize:9,color:"#bbb"}}>{fd(l.date)} · {l.dose}{l.note&&` · ${l.note}`}</div></div><span style={{fontSize:9,background:"#F3E5F5",color:"#6A1B9A",padding:"2px 6px",borderRadius:16,fontWeight:700}}>💊</span></div>)}</div>
+          <input className="bsearch" placeholder="🔍 İlaç ara..." value={medSearch} onChange={e=>setMedSearch(e.target.value)}/>
+          <div className="mcat-tabs">{MCats.map(c=><button key={c} className={`mct ${medCat===c?"on":""}`} onClick={()=>setMedCat(c)}>{c}</button>)}</div>
+          <div style={{fontSize:10,color:"#aaa",marginBottom:8}}>{visMeds.length} ilaç</div>
+          {visMeds.map(m=>{const mc=MCatColor(m.cat);return(
+            <div key={m.id} className="mcard" style={{borderLeftColor:mc.c}}>
+              <div className="mcard-top"><div className="mcard-name">{m.n}</div><span className="mbadge" style={{background:mc.bg,color:mc.c}}>{m.cat}</span></div>
+              <div className="mcard-desc">{m.desc}</div>
+              <div className="mdose">💉 {m.dose}</div>
+              <div className="mwarn">⚠️ {m.warn}</div>
+              <button className="mrecbtn" onClick={()=>{setShowMedM(m);setMedIn({date:today(),dose:"",note:""});}}>+ Kaydet</button>
+            </div>
+          );})}
+        </>)}
+
+        {/* EQUIPMENT */}
+        {tab==="equip"&&(<>
+          <p className="stitle">🔧 Ekipman Rehberi <span style={{fontSize:10,fontWeight:400,color:"#aaa"}}>({EQ.length})</span></p>
+          <input className="bsearch" placeholder="🔍 Ekipman ara..." value={eqSearch} onChange={e=>setEqSearch(e.target.value)}/>
+          <div className="mcat-tabs">{ECats.map(c=><button key={c} className={`mct ${eqCat===c?"on":""}`} onClick={()=>setEqCat(c)}>{c}</button>)}</div>
+          {visEq.map(e=><div key={e.id} className="eqcard">
+            <div className="eq-icon">{e.icon}</div>
+            <div className="eq-info">
+              <div className="eq-name">{e.name}</div>
+              <div className="eq-price">{e.price}</div>
+              <div className="eq-desc">{e.desc}</div>
+              <div className="eq-tip">💡 {e.tip}</div>
+              <div style={{fontSize:9,fontWeight:700,color:"#888",marginBottom:3}}>🛒 Satın Al:</div>
+              <div className="shops-row">
+                {e.shops.map((s,i)=><a key={i} className="shop-link" href={s.url} target="_blank" rel="noopener noreferrer">{s.logo} {s.name}</a>)}
+              </div>
+            </div>
+          </div>)}
+        </>)}
+
+        {/* BREEDS */}
+        {tab==="breeds"&&(<>
+          <p className="stitle">📖 Irklar <span style={{fontSize:10,fontWeight:400,color:"#aaa"}}>({Object.keys(BREEDS).length})</span></p>
+          <input className="bsearch" placeholder="🔍 Ara: Leghorn, Fransa, mavi yumurta..." value={breedSearch} onChange={e=>setBreedSearch(e.target.value)}/>
+          {visBreeds.map(([name,b])=>{const open=expandedBreed===name;return(<div key={name} className="bcard">
+            <div className="bhdr" onClick={()=>setExpandedBreed(open?null:name)}>
+              <div className="bav" style={{background:b.bg}}>{b.img}</div>
+              <div className="binfo"><div className="bname">{name}</div><div className="borg">{b.flag} {b.o}</div><div className="btags"><span className="btag" style={{background:b.bg,color:b.c}}>{b.s}</span><span className="btag" style={{background:"#f5f0e8",color:"#888"}}>{b.t}</span><span className="btag" style={{background:b.ec,color:"#444",border:"1px solid rgba(0,0,0,.08)"}}>🥚{b.e}</span></div></div>
+              <span style={{fontSize:11,color:"#ccc"}}>{open?"▲":"▼"}</span>
+            </div>
+            {open&&<div className="bbody"><div className="btrait">✨ {b.tr}</div><div className="bdesc">{b.ds}</div><div className="beggrow"><div className="beggball" style={{background:b.ec}}/><span>Yumurta: <strong>{b.e}</strong></span><span style={{marginLeft:"auto",color:"var(--gn)",fontWeight:700}}>{b.n}</span></div><div style={{display:"flex",gap:5,marginBottom:8}}><div style={{flex:1,background:b.bg,borderRadius:7,padding:"6px",textAlign:"center"}}><div style={{fontSize:9,color:"#888"}}>Boyut</div><div style={{fontSize:10,fontWeight:700,color:b.c}}>{b.s}</div></div><div style={{flex:1,background:"#f5f0e8",borderRadius:7,padding:"6px",textAlign:"center"}}><div style={{fontSize:9,color:"#888"}}>Karakter</div><div style={{fontSize:10,fontWeight:700}}>{b.t}</div></div></div><button className="baddbtn" onClick={()=>{setNewCh(p=>({...p,breed:name}));setShowAddCh(true);}}>+ Bu ırktan tavuk ekle</button></div>}
+          </div>);})}
+        </>)}
+
+        {/* COMMUNITY */}
+        {tab==="comm"&&(<>
+          <p className="stitle">💬 Çiftçi Topluluğu</p>
+          <div className="new-post-card">
+            <div style={{fontSize:11,fontWeight:700,marginBottom:7}}>📢 Fikir veya soru paylaş</div>
+            <div className={`censored-warn ${censorWarn?"show":""}`}>⚠️ Uygunsuz kelimeler otomatik olarak sansürlenmiştir.</div>
+            <textarea className="new-post-area" placeholder="Deneyiminizi paylaşın, soru sorun, öneri alın..." value={newPost.text} onChange={e=>setNewPost(p=>({...p,text:e.target.value}))}/>
+            <div className="new-post-foot">
+              <select className="npt-sel" value={newPost.tag} onChange={e=>setNewPost(p=>({...p,tag:e.target.value}))}>
+                {POST_TAGS.filter(t=>t!=="Tümü").map(t=><option key={t}>{t}</option>)}
+              </select>
+              <button className="post-submit" onClick={submitPost}>Paylaş 📢</button>
+            </div>
+          </div>
+          <input className="bsearch" placeholder="🔍 Gönderi ara..." value={commSearch} onChange={e=>setCommSearch(e.target.value)}/>
+          <div className="mcat-tabs">{POST_TAGS.map(t=><button key={t} className={`mct ${postTagFilter===t?"on":""}`} onClick={()=>setPostTagFilter(t)}>{t}</button>)}</div>
+          {visPosts.length===0&&<div className="empty">Gönderi bulunamadı</div>}
+          {visPosts.map(p=>{const tc=TAG_COLORS[p.tag]||TAG_COLORS.Genel;return(<div key={p.id} className="post-card">
+            <div className="post-hdr">
+              <div className="post-av">{p.avatar}</div>
+              <div><div className="post-user">{p.user}</div><div className="post-time">{p.time}</div></div>
+              <span className="post-tb" style={{background:tc.bg,color:tc.c}}>{p.tag}</span>
+            </div>
+            <div className="post-text">{p.text}</div>
+            <div className="post-actions">
+              <button className={`post-like ${likedPosts.includes(p.id)?"liked":""}`} onClick={()=>toggleLike(p.id)}>{likedPosts.includes(p.id)?"❤️":"🤍"} {p.likes}</button>
+              <span style={{fontSize:9,color:"#aaa"}}>💬 {p.comments.length}</span>
+            </div>
+            {p.comments.length>0&&<div className="post-comments">{p.comments.map((c,i)=><div key={i} className="comment"><span className="comment-av">{c.av}</span><div className="comment-body"><div className="comment-user">{c.user}</div>{c.text}</div></div>)}</div>}
+            <div className="comment-row">
+              <input className="comment-inp" placeholder="Yorum yaz..." value={commentInputs[p.id]||""} onChange={e=>setCommentInputs(prev=>({...prev,[p.id]:e.target.value}))} onKeyDown={e=>e.key==="Enter"&&submitComment(p.id)}/>
+              <button className="comment-send" onClick={()=>submitComment(p.id)}>↩</button>
+            </div>
+          </div>);})}
+        </>)}
+
+        {/* STATS */}
+        {tab==="stats"&&(<>
+          <p className="stitle">📊 İstatistikler</p>
+          <div className="month-nav"><button onClick={()=>setStatsMonth(pm(statsMonth))}>◀</button><span>{mLbl(statsMonth)}</span><button onClick={()=>setStatsMonth(nm(statsMonth))}>▶</button></div>
+
+          {/* Monthly summary */}
+          <div className="sgrid">
+            <div className="si"><div className="si-icon">🥚</div><div className="si-val" style={{color:"var(--or)"}}>{mEggs}</div><div className="si-lbl">Toplam Yumurta</div></div>
+            <div className="si"><div className="si-icon">🌾</div><div className="si-val">{mFeed.toFixed(1)}kg</div><div className="si-lbl">Toplam Yem</div></div>
+            <div className="si" style={{background:"#E8F5E9"}}><div className="si-icon">💰</div><div className="si-val" style={{color:"var(--gn)"}}>₺{mInc}</div><div className="si-lbl">Toplam Gelir</div></div>
+            <div className="si" style={{background:"#FFEBEE"}}><div className="si-icon">💸</div><div className="si-val" style={{color:"var(--rd)"}}>₺{mExp}</div><div className="si-lbl">Toplam Gider</div></div>
+          </div>
+
+          {/* Net */}
+          <div className="card" style={{background:mInc-mExp>=0?"#E8F5E9":"#FFEBEE",border:"none",marginBottom:10}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontFamily:"'Fraunces',serif",fontSize:13}}>{mLbl(statsMonth)} Net</span>
+              <span style={{fontFamily:"'Fraunces',serif",fontSize:18,fontWeight:700,color:mInc-mExp>=0?"var(--gn)":"var(--rd)"}}>{mInc-mExp>=0?"+":""}₺{mInc-mExp}</span>
+            </div>
+          </div>
+
+          {/* Monthly AVERAGES */}
+          <div className="card">
+            <h3>📐 Aylık Ortalamalar <span style={{fontSize:10,fontWeight:400,color:"#aaa"}}>({mLbl(statsMonth)})</span></h3>
+            <div className="row"><span className="lb">🥚 Ort. Yumurta/gün</span><span className="vl o">{mEggAvg} adet</span></div>
+            <div className="row"><span className="lb">🥚 Tahmini Aylık Yumurta</span><span className="vl o">{mEggAvg!=="—"?Math.round(mEggAvg*30)+" adet":"—"}</span></div>
+            <div className="row"><span className="lb">🌾 Ort. Yem/gün</span><span className="vl">{mFeedAvg} kg</span></div>
+            <div className="row"><span className="lb">🌾 Tahmini Aylık Yem</span><span className="vl">{mFeedAvg!=="—"?(mFeedAvg*30).toFixed(1)+" kg":"—"}</span></div>
+            <div className="row"><span className="lb">💰 Ort. Gelir/gün</span><span className="vl g">₺{mIncAvg}</span></div>
+            <div className="row"><span className="lb">💸 Ort. Gider/gün</span><span className="vl r">₺{mExpAvg}</span></div>
+            <div className="row"><span className="lb">📊 Ort. Net Kar/gün</span><span className={`vl ${mInc-mExp>=0?"g":"r"}`}>{mIncAvg!=="—"&&mExpAvg!=="—"?(mInc-mExp>=0?"+":"")+"₺"+(mIncAvg-mExpAvg):"—"}</span></div>
+            <div className="row"><span className="lb">🐔 Yumurta/Tavuk/gün</span><span className="vl">{mEggAvg!=="—"&&chickens.length>0?(mEggAvg/chickens.length).toFixed(2)+" adet":"—"}</span></div>
+            <div className="row"><span className="lb">🌾 Yem/Tavuk/gün</span><span className="vl">{mFeedAvg!=="—"&&chickens.length>0?(mFeedAvg/chickens.length).toFixed(3)+" kg":"—"}</span></div>
+            <div className="row"><span className="lb">💊 Ort. İlaç/ay</span><span className="vl">{mMeds.length} kayıt</span></div>
+          </div>
+
+          {/* Weekly averages per egg type */}
+          <div className="card">
+            <h3>📊 Haftalık Özet</h3>
+            <div className="row"><span className="lb">Son 7 gün toplam</span><span className="vl o">{week7.reduce((a,d)=>a+d.n,0)} yumurta</span></div>
+            <div className="row"><span className="lb">Günlük ortalama</span><span className="vl o">{avgWeek} yumurta</span></div>
+            <div className="row"><span className="lb">En yüksek gün</span><span className="vl g">{Math.max(...week7.map(d=>d.n))} yumurta</span></div>
+            <div className="row"><span className="lb">En düşük gün</span><span className="vl r">{Math.min(...week7.map(d=>d.n))} yumurta</span></div>
+            <div className="row"><span className="lb">Sıfır gün sayısı</span><span className="vl">{week7.filter(d=>d.n===0).length} gün</span></div>
+          </div>
+
+          {/* 7-day egg chart */}
+          <div className="card">
+            <h3>🥚 Son 7 Gün <span className="avg-badge">Ort: {avgWeek}/gün</span></h3>
+            <div className="chart-row">
+              {week7.map((d,i)=><div key={i} className="cbar-w">
+                <div className="cbar-num">{d.n||""}</div>
+                <div className="cbar" style={{height:`${(d.n/maxW)*48}px`,background:"var(--or)",opacity:.85}}/>
+                <div className="cbar-lbl">{d.day}</div>
+              </div>)}
+            </div>
+          </div>
+
+          {/* Medicine this month */}
+          <div className="card">
+            <h3>💊 Bu Ay İlaç <span style={{fontSize:10,fontWeight:400,color:"#aaa"}}>({mMeds.length} kayıt)</span></h3>
+            {mMeds.length===0&&<div className="empty">İlaç kaydı yok</div>}
+            {mMeds.map((l,i)=><div key={l.id} className="row"><div><div style={{fontWeight:600,fontSize:11}}>{l.mn}</div><div style={{fontSize:9,color:"#bbb"}}>{fd(l.date)}{l.note&&` · ${l.note}`}</div></div><span style={{fontSize:10,fontWeight:700,color:"#7B1FA2"}}>{l.dose}</span></div>)}
+          </div>
+
+          {/* Flock health */}
+          <div className="card">
+            <h3>🐔 Sürü Sağlık Tablosu</h3>
+            <div className="row"><span className="lb">Toplam Tavuk</span><span className="vl">{chickens.length}</span></div>
+            <div className="row"><span className="lb">Farklı Irk</span><span className="vl">{new Set(chickens.map(c=>c.breed)).size}</span></div>
+            <div className="row"><span className="lb">Ort. Sağlık</span><span className="vl g">{Math.round(chickens.reduce((a,c)=>a+c.health,0)/chickens.length)}%</span></div>
+            <div className="row"><span className="lb">Hasta/Sorunlu</span><span className={`vl ${chickens.filter(c=>c.health<80).length>0?"r":"g"}`}>{chickens.filter(c=>c.health<80).length} tavuk</span></div>
+            {chickens.map(c=><div key={c.id} className="row"><div><div style={{fontWeight:600,fontSize:10}}>{c.name} <span style={{color:"#bbb",fontSize:9}}>({c.breed})</span></div><div style={{fontSize:8,color:"#aaa",fontStyle:"italic"}}>{c.hNote}</div></div><div style={{display:"flex",alignItems:"center",gap:3}}><div style={{width:32,height:3,background:"#eee",borderRadius:2,overflow:"hidden"}}><div style={{height:"100%",width:`${c.health}%`,background:c.health>=80?"var(--gn)":c.health>=60?"var(--or)":"var(--rd)",borderRadius:2}}/></div><span style={{fontSize:9,fontWeight:700,color:c.health>=80?"var(--gn)":c.health>=60?"var(--or)":"var(--rd)"}}>{c.health}%</span></div></div>)}
+          </div>
+        </>)}
+
+      </div>
+
+      {/* MODALS */}
+      {showAddCh&&<div className="ov" onClick={e=>e.target===e.currentTarget&&setShowAddCh(false)}><div className="modal"><div className="mhandle"/><h2>🐔 Yeni Tavuk</h2>
+        <div className="fg"><label className="fl">Ad</label><input className="fi" placeholder="örn. Sarı Kanat" value={newCh.name} onChange={e=>setNewCh(p=>({...p,name:e.target.value}))}/></div>
+        <div className="fg"><label className="fl">Irk ({Object.keys(BREEDS).length})</label>
+          <select className="fsel" value={newCh.breed} onChange={e=>setNewCh(p=>({...p,breed:e.target.value}))}>{Object.keys(BREEDS).map(b=><option key={b}>{b}</option>)}</select>
+          {(()=>{const b=BREEDS[newCh.breed];return b&&<div style={{marginTop:7,background:"white",borderRadius:8,padding:"8px 10px",border:`2px solid ${b.c}33`,fontSize:10}}><div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:4}}><span style={{background:b.bg,color:b.c,borderRadius:4,padding:"2px 5px",fontWeight:700}}>{b.flag}{b.o}</span><span style={{display:"flex",alignItems:"center",gap:2,background:"#f5f0e8",borderRadius:4,padding:"2px 5px"}}><span style={{width:7,height:7,borderRadius:"50%",background:b.ec,display:"inline-block"}}/>{b.e}</span></div><div style={{color:"#666",fontStyle:"italic",marginBottom:2}}>✨{b.tr}</div><div style={{color:"var(--gn)",fontWeight:700}}>🥚{b.n}</div></div>;})()}
+        </div>
+        <div className="fg"><label className="fl">Yaş</label><input className="fi" placeholder="örn. 1.5 yaşında" value={newCh.age} onChange={e=>setNewCh(p=>({...p,age:e.target.value}))}/></div>
+        <button className="sbtn" onClick={addCh}>Ekle 🐔</button><button className="cbtn" onClick={()=>setShowAddCh(false)}>İptal</button>
+      </div></div>}
+
+      {showHealthM&&<div className="ov" onClick={e=>e.target===e.currentTarget&&setShowHealthM(null)}><div className="modal"><div className="mhandle"/><h2>💚 {showHealthM.name}</h2>
+        <div style={{background:BREEDS[showHealthM.breed]?.bg||"#f5f5f5",borderRadius:10,padding:"9px 11px",marginBottom:12,fontSize:11,display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:20}}>{BREEDS[showHealthM.breed]?.img||"🐔"}</span><div><div style={{fontWeight:700}}>{showHealthM.breed}</div><div style={{color:"#888",fontStyle:"italic"}}>{showHealthM.hNote}</div></div></div>
+        <div className="fg"><label className="fl">Sağlık %</label><input type="range" min="0" max="100" style={{width:"100%",cursor:"pointer"}} value={healthEdit.health} onChange={e=>setHealthEdit(p=>({...p,health:e.target.value}))}/><div style={{textAlign:"center",fontFamily:"'Fraunces',serif",fontSize:20,fontWeight:700,color:healthEdit.health>=80?"var(--gn)":healthEdit.health>=60?"var(--or)":"var(--rd)",marginTop:4}}>{healthEdit.health}%</div></div>
+        <div className="fg"><label className="fl">Sağlık Notu</label><input className="fi" placeholder="örn. Hafif öksürük, iştahsız, sağlıklı..." value={healthEdit.hNote} onChange={e=>setHealthEdit(p=>({...p,hNote:e.target.value}))}/></div>
+        <button className="sbtn" style={{background:"var(--gn)"}} onClick={saveHealth}>💚 Güncelle</button>
+        <button className="cbtn" onClick={()=>{setShowHealthM(null);const txt=`${showHealthM.name} adlı ${showHealthM.breed} tavuğumun sağlığı ${healthEdit.health}%. ${healthEdit.hNote}. Ne yapmalıyım?`;setNewPost({text:txt,tag:"Sağlık"});setTab("comm");}}>💬 Toplulukta Sor</button>
+        <button className="cbtn" onClick={()=>setShowHealthM(null)}>Kapat</button>
+      </div></div>}
+
+      {showMedM&&<div className="ov" onClick={e=>e.target===e.currentTarget&&setShowMedM(null)}><div className="modal"><div className="mhandle"/><h2>💊 {showMedM.n}</h2>
+        <div style={{background:MCatColor(showMedM.cat).bg,borderRadius:10,padding:"9px 11px",marginBottom:12,fontSize:10}}>
+          <div style={{fontWeight:700,color:MCatColor(showMedM.cat).c,marginBottom:3}}>{showMedM.cat}</div>
+          <div style={{marginBottom:4}}>{showMedM.desc}</div>
+          <div style={{color:"var(--gn)",fontWeight:600}}>💉 {showMedM.dose}</div>
+          <div style={{color:"#E65100",marginTop:3}}>⚠️ {showMedM.warn}</div>
+        </div>
+        <div className="fg"><label className="fl">Tarih</label><input type="date" className="fi" value={medIn.date} onChange={e=>setMedIn(p=>({...p,date:e.target.value}))}/></div>
+        <div className="fg"><label className="fl">Verilen Doz</label><input className="fi" placeholder="örn. 5ml..." value={medIn.dose} onChange={e=>setMedIn(p=>({...p,dose:e.target.value}))}/></div>
+        <div className="fg"><label className="fl">Not</label><input className="fi" placeholder="Hangi tavuklar, sebep..." value={medIn.note} onChange={e=>setMedIn(p=>({...p,note:e.target.value}))}/></div>
+        <button className="sbtn" onClick={addMed}>💊 Kaydet</button><button className="cbtn" onClick={()=>setShowMedM(null)}>İptal</button>
+      </div></div>}
+
+    </div>
+  </>);
+}
